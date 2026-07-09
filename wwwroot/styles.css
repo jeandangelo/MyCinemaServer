@@ -1,0 +1,127 @@
+/* Estética coherente con la app WPF: fondo oscuro, acento #E50914. */
+:root {
+  --fondo: #101010;
+  --tarjeta: #1a1a1a;
+  --acento: #e50914;
+  --texto: #ffffff;
+  --texto-suave: #999999;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+/* hidden debe ganar SIEMPRE: los display:flex de abajo pisan la regla del
+   user-agent y dejaban el player tapando la biblioteca. */
+[hidden] { display: none !important; }
+
+body {
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  min-height: 100vh;
+}
+
+.logo { font-size: 22px; font-weight: 900; letter-spacing: 1px; }
+.punto {
+  display: inline-block; width: 8px; height: 8px;
+  background: var(--acento); border-radius: 50%; margin-left: 4px;
+}
+
+/* ── Perfiles ── */
+#pantalla-perfiles {
+  min-height: 100vh; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 28px; padding: 24px;
+}
+#pantalla-perfiles h1 { font-size: 26px; font-weight: 400; }
+.perfiles { display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; }
+.perfil {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: none; border: none; color: var(--texto-suave);
+  font-size: 16px; cursor: pointer;
+}
+.perfil .avatar {
+  width: 96px; height: 96px; border-radius: 8px;
+  background: var(--tarjeta); border: 2px solid transparent;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 42px; font-weight: 700; color: var(--texto);
+}
+.perfil:hover .avatar, .perfil:focus .avatar { border-color: var(--texto); }
+.perfil:hover, .perfil:focus { color: var(--texto); }
+
+/* ── Biblioteca ── */
+#pantalla-biblioteca { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+.barra {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0 20px;
+}
+.perfil-activo { color: var(--texto-suave); font-size: 14px; }
+h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
+
+.fila {
+  display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px;
+  scrollbar-width: none;
+}
+.fila::-webkit-scrollbar { display: none; }
+
+.grilla {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+}
+
+.card {
+  position: relative; border: none; padding: 0; background: var(--tarjeta);
+  border-radius: 6px; overflow: hidden; cursor: pointer;
+  aspect-ratio: 2 / 3; width: 100%;
+}
+.fila .card { flex: 0 0 120px; }
+.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .sin-poster {
+  width: 100%; height: 100%; display: flex; align-items: center;
+  justify-content: center; color: var(--texto-suave); font-size: 12px;
+  padding: 8px; text-align: center;
+}
+.card:active { transform: scale(0.97); }
+
+.card .no-reproducible {
+  position: absolute; inset: 0; background: rgba(0,0,0,.65);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--texto-suave); font-size: 11px; text-align: center; padding: 8px;
+}
+.card .badge-vista {
+  position: absolute; top: 6px; right: 6px;
+  background: rgba(76,175,80,.85); color: #fff;
+  font-size: 11px; font-weight: 700; border-radius: 3px; padding: 2px 6px;
+}
+.card .progreso {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: rgba(255,255,255,.25);
+}
+.card .progreso > div { height: 100%; background: var(--acento); }
+
+.vacio { color: var(--texto-suave); text-align: center; padding: 40px 16px; line-height: 1.6; }
+
+/* ── Player ── */
+#pantalla-player {
+  position: fixed; inset: 0; background: #000; z-index: 10;
+  display: flex; align-items: center; justify-content: center;
+}
+#video { width: 100%; height: 100%; }
+.player-superior {
+  position: absolute; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; gap: 14px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 24px;
+  background: linear-gradient(rgba(0,0,0,.8), transparent);
+  pointer-events: none;
+}
+.player-superior > * { pointer-events: auto; }
+#btn-cerrar {
+  background: rgba(0,0,0,.6); color: #fff; border: none;
+  width: 40px; height: 40px; border-radius: 50%;
+  font-size: 18px; cursor: pointer; flex-shrink: 0;
+}
+#titulo-player { font-size: 15px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+#aviso-player {
+  position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%);
+  background: rgba(20,20,20,.9); border-left: 3px solid var(--acento);
+  padding: 10px 16px; border-radius: 4px; font-size: 14px;
+  max-width: 90%; text-align: center;
+}

@@ -1,0 +1,194 @@
+// Cliente web de MyCinemaServer — JS vanilla, sin frameworks.
+// Flujo: perfil → biblioteca (con "Continuar viendo") → player.
+// El progreso se reporta cada 30 s (mismo intervalo que el autoguardado del
+// player WPF), al pausar y al cerrar; al terminar se marca como vista.
+
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+const pantallas = {
+  perfiles: $("pantalla-perfiles"),
+  biblioteca: $("pantalla-biblioteca"),
+  player: $("pantalla-player"),
+};
+
+function mostrar(nombre) {
+  for (const [n, el] of Object.entries(pantallas)) el.hidden = n !== nombre;
+}
+
+// ── Estado del player ──
+const video = $("video");
+let peliActual = null;   // película en reproducción
+let baseOffset = 0;      // en remux, el stream arranca en ?t= y currentTime parte de 0
+let timerProgreso = null;
+
+// Segundo real dentro de la película (currentTime + offset del remux).
+const segundoActual = () => baseOffset + (video.currentTime || 0);
+
+// ── Perfiles ──
+async function cargarPerfiles() {
+  const perfiles = await (await fetch("/api/profiles")).json();
+  const cont = $("lista-perfiles");
+  cont.innerHTML = "";
+
+  for (const p of perfiles) {
+    const btn = document.createElement("button");
+    btn.className = "perfil";
+    const inicial = (p.username || "?").charAt(0).toUpperCase();
+    btn.innerHTML = `<span class="avatar">${inicial}</span><span>${p.username ?? "Perfil"}</span>`;
+    btn.onclick = () => {
+      localStorage.setItem("perfil", p.username ?? "");
+      $("perfil-activo").textContent = p.username ?? "";
+      mostrar("biblioteca");
+      cargarBiblioteca();
+    };
+    cont.appendChild(btn);
+  }
+
+  // Si ya eligió perfil antes, directo a la biblioteca.
+  const guardado = localStorage.getItem("perfil");
+  if (guardado !== null && perfiles.some((p) => (p.username ?? "") === guardado)) {
+    $("perfil-activo").textContent = guardado;
+    mostrar("biblioteca");
+    cargarBiblioteca();
+  }
+}
+
+// ── Biblioteca ──
+function crearCard(peli, mostrarProgreso) {
+  const btn = document.createElement("button");
+  btn.className = "card";
+
+  btn.innerHTML = peli.imageUrl
+    ? `<img src="${peli.imageUrl}" alt="" loading="lazy">`
+    : `<span class="sin-poster">${peli.title}</span>`;
+
+  if (!peli.tieneArchivo)
+    btn.insertAdjacentHTML("beforeend", `<span class="no-reproducible">Sin archivo vinculado</span>`);
+  else if (peli.isWatched)
+    btn.insertAdjacentHTML("beforeend", `<span class="badge-vista">✓</span>`);
+
+  if (mostrarProgreso && peli.progressSeconds > 5) {
+    // Sin duración en la API, la barra es orientativa: 2 h como referencia.
+    const pct = Math.min(95, (peli.progressSeconds / 7200) * 100);
+    btn.insertAdjacentHTML("beforeend",
+      `<span class="progreso"><div style="width:${pct}%"></div></span>`);
+  }
+
+  if (peli.tieneArchivo) btn.onclick = () => reproducir(peli);
+  return btn;
+}
+
+async function cargarBiblioteca() {
+  const [todas, continuar] = await Promise.all([
+    (await fetch("/api/movies")).json(),
+    (await fetch("/api/continue-watching")).json(),
+  ]);
+
+  const fila = $("fila-continuar");
+  fila.innerHTML = "";
+  for (const p of continuar) fila.appendChild(crearCard(p, true));
+  $("seccion-continuar").hidden = continuar.length === 0;
+
+  const grilla = $("grilla");
+  grilla.innerHTML = "";
+  const reproducibles = todas.filter((p) => p.tieneArchivo);
+  for (const p of reproducibles) grilla.appendChild(crearCard(p, false));
+  $("vacio").hidden = reproducibles.length > 0;
+}
+
+// ── Player ──
+function avisar(texto, ms = 4000) {
+  const aviso = $("aviso-player");
+  aviso.textContent = texto;
+  aviso.hidden = false;
+  setTimeout(() => (aviso.hidden = true), ms);
+}
+
+function reproducir(peli) {
+  peliActual = peli;
+  const reanudarDesde = peli.progressSeconds > 5 ? peli.progressSeconds : 0;
+
+  $("titulo-player").textContent = peli.title;
+  mostrar("player");
+
+  if (peli.requiereRemux) {
+    // MKV remuxeado: el stream arranca ya en el punto pedido (?t=) porque
+    // el MP4 fragmentado por pipe no permite seek nativo del navegador.
+    baseOffset = reanudarDesde;
+    video.src = `/api/stream/${peli.tmdbId}?t=${reanudarDesde}`;
+    if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
+    else avisar("MKV remuxeado al vuelo: para saltar de punto, cierra y reanuda", 5000);
+  } else {
+    baseOffset = 0;
+    video.src = `/api/stream/${peli.tmdbId}`;
+    if (reanudarDesde > 0) {
+      const alCargar = () => {
+        video.currentTime = reanudarDesde;
+        avisar(`Reanudando en ${formatear(reanudarDesde)}`);
+      };
+      video.addEventListener("loadedmetadata", alCargar, { once: true });
+    }
+  }
+
+  video.play().catch(() => { /* el gesto del usuario ya cuenta como interacción */ });
+  timerProgreso = setInterval(() => reportarProgreso(), 30000);
+}
+
+function formatear(seg) {
+  const h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60);
+  return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}
+
+async function reportarProgreso(opciones = {}) {
+  if (!peliActual) return;
+  const cuerpo = {
+    tmdbId: peliActual.tmdbId,
+    seconds: opciones.watched ? 0 : segundoActual(),
+    watched: opciones.watched === true,
+  };
+  try {
+    if (opciones.beacon && navigator.sendBeacon) {
+      // Cierre de pestaña: sendBeacon sobrevive al unload.
+      navigator.sendBeacon("/api/progress",
+        new Blob([JSON.stringify(cuerpo)], { type: "application/json" }));
+    } else {
+      await fetch("/api/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cuerpo),
+      });
+    }
+  } catch { /* sin red un instante: el próximo tick lo guarda */ }
+}
+
+async function cerrarPlayer(opciones = {}) {
+  clearInterval(timerProgreso);
+  timerProgreso = null;
+  if (peliActual && segundoActual() > 5) await reportarProgreso(opciones);
+
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  peliActual = null;
+  baseOffset = 0;
+
+  mostrar("biblioteca");
+  cargarBiblioteca();   // refresca "Continuar viendo" con lo recién guardado
+}
+
+$("btn-cerrar").onclick = () => cerrarPlayer();
+video.addEventListener("pause", () => { if (peliActual && !video.ended) reportarProgreso(); });
+video.addEventListener("ended", () => cerrarPlayer({ watched: true }));
+video.addEventListener("error", () => {
+  if (!peliActual) return;
+  avisar("El video no se pudo reproducir (¿la unidad de películas está montada?)", 6000);
+});
+
+// Si cierran la pestaña con el player abierto, no se pierde la sesión.
+window.addEventListener("pagehide", () => {
+  if (peliActual && segundoActual() > 5) reportarProgreso({ beacon: true });
+});
+
+cargarPerfiles();

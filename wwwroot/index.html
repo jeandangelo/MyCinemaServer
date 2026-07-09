@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#101010">
+  <title>MyCinema</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Selector de perfil (cosmético: uso personal en LAN, no es auth) -->
+  <section id="pantalla-perfiles">
+    <header class="logo">MYCINEMA<span class="punto"></span></header>
+    <h1>¿Quién está viendo?</h1>
+    <div id="lista-perfiles" class="perfiles"></div>
+  </section>
+
+  <!-- Biblioteca -->
+  <section id="pantalla-biblioteca" hidden>
+    <header class="barra">
+      <span class="logo">MYCINEMA<span class="punto"></span></span>
+      <span id="perfil-activo" class="perfil-activo"></span>
+    </header>
+
+    <div id="seccion-continuar" hidden>
+      <h2>Continuar viendo</h2>
+      <div id="fila-continuar" class="fila"></div>
+    </div>
+
+    <h2>Biblioteca</h2>
+    <div id="grilla" class="grilla"></div>
+
+    <p id="vacio" class="vacio" hidden>
+      No hay películas con archivo vinculado todavía.<br>
+      Vincula archivos desde la app MyCinema en la PC.
+    </p>
+  </section>
+
+  <!-- Player a pantalla completa -->
+  <section id="pantalla-player" hidden>
+    <video id="video" controls autoplay playsinline></video>
+    <div class="player-superior">
+      <button id="btn-cerrar" title="Cerrar y guardar">✕</button>
+      <span id="titulo-player"></span>
+    </div>
+    <div id="aviso-player" hidden></div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
