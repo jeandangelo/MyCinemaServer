@@ -1,0 +1,77 @@
+# SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
+
+**Versión del contrato: 1** (jul-2026). Este documento es la fuente de verdad de lo
+que el servidor consume del SQLite de MyCinema. Regla espejo de `SCHEMA.md`
+(MyCinema ⇄ CineReel): **cualquier cambio de estas tablas/columnas en MyCinema sube
+la versión de este contrato y se refleja aquí**. El servidor define sus propios
+modelos slim de lectura (`Data/Modelos.cs`) — duplicación acotada y versionada,
+integración por DATOS, no por código compartido.
+
+## Ubicación de la base
+
+`%LOCALAPPDATA%\MyCinema_Final_v2.db` (configurable en `appsettings.json →
+MyCinema:DbPath`). La crea y la posee la app WPF (sqlite-net-pcl); el servidor
+es un lector con una frontera de escritura mínima (ver abajo).
+
+## Convenciones de sqlite-net-pcl (verificadas contra la DB real)
+
+- **Fechas (`bigint`)**: son **ticks de .NET** (100 ns desde 0001-01-01), NO epoch
+  Unix. Aplica a `AddedAt`, `WatchedAt`, `CreatedAt`.
+- **Booleanos (`integer`)**: 0/1.
+- Columnas `varchar` pueden ser NULL (la app inserta stubs sin metadata).
+
+## Tablas consumidas
+
+### LocalMovie (lectura + frontera de escritura)
+
+| Columna         | Tipo SQLite | Uso del servidor                                   |
+|-----------------|-------------|----------------------------------------------------|
+| TmdbId          | integer     | Clave de negocio (la API rutea por TmdbId, no Id)  |
+| Title           | varchar     | Grilla/detalle. NULL ⇒ stub, se excluye            |
+| ImageUrl        | varchar     | Póster TMDB ya cacheado por la app                 |
+| Overview        | varchar     | Detalle                                            |
+| Year            | varchar     | Detalle (texto, no número)                         |
+| Rating          | varchar     | Rating TMDB (texto)                                |
+| UserRating      | float NULL  | Rating propio 0.5–5.0                              |
+| FilePath        | varchar     | Ruta del video (unidad rclone). NULL ⇒ no reproducible |
+| ProgressSeconds | float       | "Continuar viendo". **El servidor la ESCRIBE**     |
+| IsWatched       | integer     | Vista completa. **El servidor la ESCRIBE**         |
+| IsWatchlist     | integer     | Badge "Mi lista"                                   |
+
+Columnas que existen pero el servidor NO consume: `Id` (PK interna), `Genre`,
+`IsFavorite`, `IsDownloaded`, `AddedAt`, `ReviewText`.
+
+### WatchEntry (solo lectura)
+
+| Columna   | Tipo SQLite | Uso                                  |
+|-----------|-------------|--------------------------------------|
+| TmdbId    | integer     | Diario de visualizaciones            |
+| WatchedAt | bigint      | Fecha (ticks .NET)                   |
+
+### UserProfile (solo lectura, parcial)
+
+| Columna    | Tipo SQLite | Uso                                        |
+|------------|-------------|--------------------------------------------|
+| Id         | integer     | Selector de perfil                          |
+| Username   | varchar     | Selector de perfil                          |
+| AvatarPath | varchar     | Avatar (ruta local; puede ser NULL)         |
+
+**`PasswordHash` y `PasswordSalt` JAMÁS se leen ni viajan por la API.** El
+selector de perfil del cliente web es cosmético (uso personal en LAN); no es
+autenticación.
+
+Tablas ignoradas por completo: `SceneMarker` (legado), `sqlite_sequence`.
+
+## Frontera de escritura (regla dura)
+
+El servidor escribe **únicamente** `LocalMovie.ProgressSeconds` y
+`LocalMovie.IsWatched`, vía `POST /api/progress`. Todo lo demás es lectura.
+Cualquier escritura nueva = subir la versión del contrato y documentarla aquí.
+
+## Concurrencia (la app WPF y el servidor conviven)
+
+- Al arrancar, el servidor ejecuta `PRAGMA journal_mode=WAL`. WAL **persiste en
+  el archivo** (verificado: la DB nacía en `delete`), así que beneficia también
+  a la app WPF sin tocarla: lectores no bloquean al escritor y viceversa.
+- Toda conexión abre con `PRAGMA busy_timeout=5000` y las operaciones reintentan
+  ante `SQLITE_BUSY`/`SQLITE_LOCKED` (3 intentos con espera creciente).

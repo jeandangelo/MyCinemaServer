@@ -1,0 +1,11 @@
+# --- .NET ---
+bin/
+obj/
+.vs/
+*.user
+publish/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
