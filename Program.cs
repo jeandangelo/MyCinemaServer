@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using MyCinemaServer.Data;
 using MyCinemaServer.Streaming;
@@ -80,12 +81,34 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
         contentType: "video/mp4");
 });
 
-// URLs útiles en consola: el celular entra por la IP de red local.
-foreach (var ip in Dns.GetHostAddresses(Dns.GetHostName())
-             .Where(a => a.AddressFamily == AddressFamily.InterNetwork))
-{
-    var puerto = new Uri((config["urls"] ?? "http://0.0.0.0:5089").Replace("0.0.0.0", "127.0.0.1")).Port;
-    app.Logger.LogInformation("Acceso en red local: http://{Ip}:{Puerto}", ip, puerto);
-}
+// URL útil en consola: el celular entra por la IP de red local.
+// Solo se anuncian IPs de LAN REAL (interfaz activa con puerta de enlace).
+// Antes se listaban todas las IPv4 de la máquina, incluidas las de adaptadores
+// virtuales (VirtualBox host-only, Hyper-V/WSL Default Switch): esas rutas el
+// celular no las alcanza y elegir una dejaba la página en blanco.
+var puerto = new Uri((config["urls"] ?? "http://0.0.0.0:5089").Replace("0.0.0.0", "127.0.0.1")).Port;
+var ipsLan = NetworkInterface.GetAllNetworkInterfaces()
+    .Where(ni => ni.OperationalStatus == OperationalStatus.Up
+        && ni.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
+    // Con puerta de enlace IPv4 => es la red por la que sales a internet / LAN;
+    // los adaptadores virtuales no tienen gateway y quedan fuera.
+    .Where(ni => ni.GetIPProperties().GatewayAddresses
+        .Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork
+            && !g.Address.Equals(IPAddress.Any)))
+    .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+    .Select(u => u.Address)
+    .Where(a => a.AddressFamily == AddressFamily.InterNetwork)
+    .ToList();
+
+// URL recomendada: el nombre .local (mDNS/Bonjour) NO cambia aunque el router
+// reasigne la IP por DHCP. Es la que conviene guardar en el celular.
+app.Logger.LogInformation("URL estable (guárdala en el celular): http://{Host}.local:{Puerto}",
+    Environment.MachineName.ToLowerInvariant(), puerto);
+
+if (ipsLan.Count == 0)
+    app.Logger.LogWarning("No se detectó una IP de LAN con puerta de enlace; " +
+        "revisa que estés conectado a la Wi-Fi antes de abrir desde el celular.");
+foreach (var ip in ipsLan)
+    app.Logger.LogInformation("Alternativa por IP (puede cambiar): http://{Ip}:{Puerto}", ip, puerto);
 
 app.Run();
