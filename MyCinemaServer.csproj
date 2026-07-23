@@ -11,4 +11,13 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
   </ItemGroup>
 
+  <!-- El cliente web (wwwroot) debe viajar al bin: el .exe se ejecuta desde
+       bin\...\net8.0 (acceso directo del escritorio), donde el ContentRoot es
+       esa carpeta. Sin esto, UseStaticFiles no encuentra wwwroot y la raíz da
+       404 aunque la API funcione. El Web SDK ya incluye wwwroot como Content;
+       aquí solo le añadimos la copia a la salida (Update, no Include). -->
+  <ItemGroup>
+    <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
