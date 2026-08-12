@@ -1,0 +1,62 @@
+// =============================================================================
+// Política de acceso de Tailscale para el tailnet de MyCinema.
+//
+// ESTE ARCHIVO ES LA FUENTE DE VERDAD. Se edita aquí, se versiona en git, y se
+// pega en https://login.tailscale.com/admin/acls — no al revés.
+//
+// El formato es HuJSON (JSON con comentarios y comas finales), que es lo que
+// acepta la consola de Tailscale.
+//
+// ── Por qué existe ──────────────────────────────────────────────────────────
+// Tailscale instala una regla de firewall "Tailscale-In" que permite CUALQUIER
+// puerto de esta máquina a cualquiera dentro del tailnet. Con un solo usuario
+// da igual. Al compartir el nodo con alguien de confianza, esa persona podría
+// alcanzar cualquier servicio que esté escuchando — no solo el reproductor.
+//
+// La política por defecto de Tailscale es {"src": ["*"], "dst": ["*:*"]}:
+// todos con todo. Esto la reemplaza por el mínimo necesario.
+//
+// ── Qué NO hace falta declarar ──────────────────────────────────────────────
+// Tailscale ya limita a los usuarios compartidos a la máquina concreta a la
+// que se les invitó, y las máquinas compartidas quedan en cuarentena (pueden
+// responder conexiones, no iniciarlas). Esto añade el límite de PUERTO, que es
+// lo que faltaba.
+//
+// ── Antes de guardar ────────────────────────────────────────────────────────
+// Usar la pestaña "Preview" de la consola. Una política mal escrita puede
+// dejarte sin acceso a tus propios dispositivos.
+// =============================================================================
+{
+  "acls": [
+    // 1. El dueño y sus dispositivos: sin restricciones entre ellos.
+    //    autogroup:member = cualquier miembro directo del tailnet.
+    {
+      "action": "accept",
+      "src":    ["autogroup:member"],
+      "dst":    ["*:*"],
+    },
+
+    // 2. Invitados (nodo compartido): SOLO el puerto del reproductor, y solo
+    //    por TCP. autogroup:shared = quien aceptó una invitación de
+    //    compartición, sin tener que enumerar correos uno por uno.
+    //
+    //    100.81.114.97 es la IP de esta máquina en el tailnet. Es estable
+    //    mientras no se elimine y recree el nodo; si eso pasa, actualizar aquí.
+    {
+      "action": "accept",
+      "proto":  "tcp",
+      "src":    ["autogroup:shared"],
+      "dst":    ["100.81.114.97:5089"],
+    },
+  ],
+
+  // Verificación de la política. La consola avisa si alguna deja de cumplirse,
+  // así que un cambio futuro que rompa el acceso se detecta al guardar y no
+  // cuando alguien no puede ver una película.
+  "tests": [
+    {
+      "src":    "autogroup:member",
+      "accept": ["100.81.114.97:5089"],
+    },
+  ],
+}
