@@ -5,6 +5,9 @@ obj/
 *.user
 publish/
 
+# Logs de rclone y del servidor (los crea scripts/iniciar.ps1)
+logs/
+
 # Sistema
 Thumbs.db
 desktop.ini
