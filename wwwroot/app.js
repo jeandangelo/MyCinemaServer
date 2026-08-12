@@ -172,7 +172,25 @@ async function reportarProgreso(opciones = {}) {
 async function cerrarPlayer(opciones = {}) {
   clearInterval(timerProgreso);
   timerProgreso = null;
-  if (peliActual && segundoActual() > 5) await reportarProgreso(opciones);
+
+  // El guardado se DISPARA pero no se espera: antes había un await aquí y con
+  // el servidor ocupado transcodificando la petición tardaba, dejando la app
+  // congelada en el reproductor tras pulsar la X. Salir es del usuario;
+  // guardar es del sistema y puede terminar por su cuenta.
+  //
+  // reportarProgreso lee peliActual de forma síncrona al construir el cuerpo,
+  // así que llamarlo aquí —antes de limpiar el estado— captura los datos bien.
+  const guardado = (peliActual && segundoActual() > 5)
+    ? reportarProgreso(opciones)
+    : null;
+
+  // Avisar al servidor de que puede soltar la sesión HLS. Sin esto ffmpeg
+  // sigue transcodificando una película que ya nadie mira, ocupando disco y
+  // compitiendo por la unidad rclone con la siguiente que abras.
+  const id = peliActual?.tmdbId;
+  if (id) {
+    fetch(`/api/hls/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+  }
 
   video.pause();
   video.removeAttribute("src");
@@ -180,8 +198,12 @@ async function cerrarPlayer(opciones = {}) {
   peliActual = null;
   baseOffset = 0;
 
-  mostrar("biblioteca");
-  cargarBiblioteca();   // refresca "Continuar viendo" con lo recién guardado
+  mostrar("biblioteca");            // salida inmediata
+
+  // Refrescar "Continuar viendo" cuando el guardado haya llegado, para que la
+  // lista muestre el progreso recién escrito.
+  if (guardado) { try { await guardado; } catch { /* el próximo tick lo salva */ } }
+  cargarBiblioteca();
 }
 
 $("btn-cerrar").onclick = () => cerrarPlayer();

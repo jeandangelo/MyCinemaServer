@@ -99,6 +99,16 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
         contentType: "video/mp4");
 });
 
+// Cerrar la sesión HLS al salir del reproductor. Sin esto ffmpeg sigue
+// transcodificando una película que ya nadie mira: ocupa disco y compite por la
+// unidad rclone con la siguiente que se abra. El cliente lo llama con
+// keepalive para que sobreviva a la navegación.
+app.MapDelete("/api/hls/{tmdbId:int}", (int tmdbId) =>
+{
+    hls.Cerrar(tmdbId);
+    return Results.NoContent();
+});
+
 // ── HLS ──────────────────────────────────────────────────────────────────
 // La vía que funciona en iOS. El pipe de arriba se conserva para clientes que
 // lo prefieran (Chrome de escritorio lo reproduce sin problema), pero este es
