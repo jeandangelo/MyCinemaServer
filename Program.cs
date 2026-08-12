@@ -36,6 +36,7 @@ var ffprobePath = config["MyCinema:FfprobePath"] ?? "ffprobe";
 // 1.47x tiempo real en una RTX 4060; sin reescalar no alcanzaría, y además
 // ningún celular necesita 4K.
 var anchoMaximo = config.GetValue("MyCinema:AnchoMaximoTranscode", 1920);
+var hls = new Hls(ffmpegPath, app.Logger);
 
 // Cliente web estático (wwwroot: index.html + app.js + styles.css).
 app.UseDefaultFiles();
@@ -93,6 +94,51 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
         salida => Video.ServirAsync(ffmpegPath, ruta, estrategia, info, t ?? 0,
                                     anchoMaximo, salida, ctx.RequestAborted, app.Logger),
         contentType: "video/mp4");
+});
+
+// ── HLS ──────────────────────────────────────────────────────────────────
+// La vía que funciona en iOS. El pipe de arriba se conserva para clientes que
+// lo prefieran (Chrome de escritorio lo reproduce sin problema), pero este es
+// el camino por defecto para todo lo que no se sirve como archivo directo.
+app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo, double? t, HttpContext ctx) =>
+{
+    // Path traversal: el nombre viene del cliente y se usa para abrir un
+    // archivo. Se valida contra el formato exacto que genera ffmpeg.
+    if (!Hls.NombreValido(archivo)) return Results.BadRequest("nombre de segmento inválido");
+
+    var carpeta = hls.CarpetaDe(tmdbId);
+
+    // Los segmentos ya existen en disco: se sirven como archivo estático, con
+    // rangos y longitud conocida. Eso es justamente lo que le faltaba al pipe.
+    if (archivo != "playlist.m3u8")
+    {
+        var seg = Path.Combine(carpeta, archivo);
+        return File.Exists(seg)
+            ? Results.File(seg, Hls.ContentType(archivo), enableRangeProcessing: true)
+            : Results.NotFound();
+    }
+
+    var ruta = await db.GetRutaArchivoAsync(tmdbId);
+    if (ruta is null) return Results.NotFound("Esta película no tiene archivo vinculado.");
+
+    if (!await Video.AccesibleAsync(ruta, timeoutArchivo))
+        return Results.Problem(
+            statusCode: (int)HttpStatusCode.ServiceUnavailable,
+            title: "La unidad de películas no responde",
+            detail: "El montaje rclone (X:) no está sirviendo datos.");
+
+    var info = await Video.AnalizarAsync(ffprobePath, ruta, app.Logger, ctx.RequestAborted);
+    var estrategia = Video.Decidir(ruta, info);
+
+    var lista = await hls.PrepararAsync(tmdbId, ruta, estrategia, info, t ?? 0,
+                                        anchoMaximo, ctx.RequestAborted);
+    if (lista is null)
+        return Results.Problem(statusCode: 500, title: "No se pudo preparar el stream HLS");
+
+    // Copia en memoria, no Results.File: la lista sigue creciendo mientras
+    // ffmpeg trabaja y declarar su tamaño produce un Content-Length mismatch.
+    var bytes = await Hls.LeerListaAsync(lista, ctx.RequestAborted);
+    return Results.Bytes(bytes, Hls.ContentType(archivo));
 });
 
 // URL útil en consola: el celular entra por la IP de red local.

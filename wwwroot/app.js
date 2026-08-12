@@ -114,12 +114,18 @@ function reproducir(peli) {
   mostrar("player");
 
   if (peli.requiereRemux) {
-    // MKV remuxeado: el stream arranca ya en el punto pedido (?t=) porque
-    // el MP4 fragmentado por pipe no permite seek nativo del navegador.
+    // Vía HLS. El pipe de /api/stream NO sirve aquí: iOS Safari exige soporte
+    // de rangos de bytes y un MP4 fragmentado generado al vuelo no puede
+    // darlos (con empty_moov el archivo ni declara su duración, por eso en
+    // Chrome se veía "crecer" mientras reproducía). HLS parte el video en
+    // segmentos, que son archivos normales con tamaño conocido.
+    //
+    // El stream arranca EN el punto pedido (?t=), así que el tiempo del
+    // reproductor es relativo: baseOffset lo corrige al reportar progreso.
     baseOffset = reanudarDesde;
-    video.src = `/api/stream/${peli.tmdbId}?t=${reanudarDesde}`;
+    video.src = `/api/hls/${peli.tmdbId}/playlist.m3u8?t=${reanudarDesde}`;
     if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
-    else avisar("MKV remuxeado al vuelo: para saltar de punto, cierra y reanuda", 5000);
+    else avisar("Preparando el stream, puede tardar unos segundos…", 5000);
   } else {
     baseOffset = 0;
     video.src = `/api/stream/${peli.tmdbId}`;
