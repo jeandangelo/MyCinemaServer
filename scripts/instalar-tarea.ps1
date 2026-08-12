@@ -32,7 +32,22 @@ $accion = New-ScheduledTaskAction `
     -Execute 'powershell.exe' `
     -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
 
-$disparador = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+# DOS disparadores, por razones distintas:
+#  1. Al iniciar sesión: el caso normal.
+#  2. Repetido cada 5 minutos: el vigilante. iniciar.ps1 no hace nada si el
+#     servidor ya responde, así que esto solo levanta lo que esté caído sin
+#     cortar una película en curso.
+#
+# El segundo existe porque depender de un único evento es frágil: el disparador
+# de inicio de sesión NO se activa si Windows tiene el Inicio rápido puesto
+# (apagar hiberna la sesión en vez de cerrarla, y al encender no hay logon),
+# ni cubre que el proceso se caiga solo.
+$alIniciarSesion = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+
+$vigilante = New-ScheduledTaskTrigger -Once -At (Get-Date).Date `
+    -RepetitionInterval (New-TimeSpan -Minutes 5)
+
+$disparador = @($alIniciarSesion, $vigilante)
 
 # Sin límite de duración: es un servicio, no una tarea que termina.
 # Se permite en batería para no cortar el streaming si es un portátil.

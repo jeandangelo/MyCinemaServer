@@ -15,6 +15,23 @@
 
 $ErrorActionPreference = 'Stop'
 
+# Si ya hay un servidor SANO, no se toca y se sale.
+#
+# Esto es lo que permite ejecutar el script cada pocos minutos como vigilante:
+# se levanta lo que falte sin cortar una película en curso. Hace falta porque
+# depender de un solo disparador no alcanza — el de "al iniciar sesión" no se
+# activa cuando Windows tiene el Inicio rápido puesto, porque apagar el PC
+# hiberna la sesión en vez de cerrarla y al encender no hay inicio de sesión.
+#
+# Sano = el proceso existe Y la API responde. Un proceso vivo que no responde
+# es peor que ninguno: ocupa el puerto y no sirve nada.
+try {
+    if (Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue) {
+        $r = Invoke-WebRequest 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
+        if ($r.StatusCode -eq 200) { exit 0 }
+    }
+} catch { /* no responde: sigue el arranque normal, que cierra lo que haya */ }
+
 # ── Rutas (ajustar aquí si algo se mueve) ────────────────────────────────────
 $rclone       = 'C:\rclone\rclone.exe'
 $remoto       = 'mydrive:'
@@ -27,9 +44,19 @@ $logs         = Join-Path $PSScriptRoot '..\logs'
 # --vfs-read-chunk-size 16M    : tamaño del bloque de lectura anticipada
 # --vfs-read-chunk-size-limit 2G : hasta cuánto puede crecer ese bloque
 # --network-mode               : monta como unidad de red (WinFsp)
+#
+# --vfs-cache-max-size 25G     : tope de la caché en disco. SIN esto no tiene
+#                                límite: rclone guarda cada archivo que lees y
+#                                crece para siempre (medido: 20,8 GB tras unos
+#                                días de uso). Al llegar al tope descarta lo
+#                                menos usado recientemente.
+# --vfs-cache-max-age 168h     : y descarta lo que lleve más de una semana sin
+#                                tocarse, aunque quepa.
 $flagsRclone = @(
     'mount', $remoto, $unidad,
     '--vfs-cache-mode', 'full',
+    '--vfs-cache-max-size', '25G',
+    '--vfs-cache-max-age', '168h',
     '--vfs-read-chunk-size', '16M',
     '--vfs-read-chunk-size-limit', '2G',
     '--network-mode'
