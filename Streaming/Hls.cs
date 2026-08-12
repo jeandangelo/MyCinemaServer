@@ -49,6 +49,28 @@ public sealed class Hls
 
     public string CarpetaDe(int tmdbId) => Path.Combine(_raiz, tmdbId.ToString());
 
+    // ¿Hay una sesión viva para esta película en este mismo punto de partida?
+    //
+    // Importa para el rendimiento, no por comodidad: una lista EVENT hace que
+    // el reproductor la vuelva a pedir cada pocos segundos para descubrir
+    // segmentos nuevos. Si cada una de esas peticiones repitiera la consulta a
+    // la base, el chequeo del montaje rclone y el ffprobe, estaríamos compitiendo
+    // con el propio ffmpeg por la unidad de red — que es exactamente lo que hacía
+    // que la reproducción se cortara a los ~20 segundos con un 503.
+    //
+    // Si la sesión existe, el montaje evidentemente responde: no hay nada que
+    // verificar.
+    public string? ListaSiActiva(int tmdbId, double offsetSegundos)
+    {
+        if (!_sesiones.TryGetValue(tmdbId, out var s)) return null;
+        if (Math.Abs(s.Offset - offsetSegundos) >= 1) return null;
+        if (s.Proceso.HasExited) return null;
+
+        s.UltimoUso = DateTime.UtcNow;
+        var lista = Path.Combine(s.Carpeta, "playlist.m3u8");
+        return File.Exists(lista) ? lista : null;
+    }
+
     // Arranca (o reutiliza) la transcodificación a HLS y espera a que haya
     // segmentos suficientes para que el reproductor no reciba una lista vacía.
     public async Task<string?> PrepararAsync(

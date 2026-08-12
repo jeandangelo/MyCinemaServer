@@ -121,6 +121,16 @@ app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo,
             : Results.NotFound();
     }
 
+    // Camino rápido: el reproductor repide la lista cada pocos segundos para
+    // ver los segmentos nuevos. Con la sesión ya viva no hay nada que
+    // comprobar, y repetir aquí el chequeo del montaje competía con el propio
+    // ffmpeg por la unidad rclone hasta agotar su timeout y cortar la
+    // reproducción con un 503.
+    var listaActiva = hls.ListaSiActiva(tmdbId, t ?? 0);
+    if (listaActiva is not null)
+        return Results.Bytes(await Hls.LeerListaAsync(listaActiva, ctx.RequestAborted),
+                             Hls.ContentType(archivo));
+
     var ruta = await db.GetRutaArchivoAsync(tmdbId);
     if (ruta is null) return Results.NotFound("Esta película no tiene archivo vinculado.");
 
