@@ -134,19 +134,26 @@ app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo,
     var ruta = await db.GetRutaArchivoAsync(tmdbId);
     if (ruta is null) return Results.NotFound("Esta película no tiene archivo vinculado.");
 
-    if (!await Video.AccesibleAsync(ruta, timeoutArchivo))
-        return Results.Problem(
-            statusCode: (int)HttpStatusCode.ServiceUnavailable,
-            title: "La unidad de películas no responde",
-            detail: "El montaje rclone (X:) no está sirviendo datos.");
-
+    // NO se comprueba aquí que el montaje responda, a diferencia de la ruta de
+    // archivo directo. Ese chequeo cuesta hasta TimeoutArchivoSegundos en serie
+    // antes de intentar nada, y sobre un montaje rclone dormido se agotaba y
+    // devolvía 503 en el primer intento de una película "fría" — el usuario
+    // salía, volvía a entrar, y entonces sí funcionaba porque el montaje ya
+    // estaba despierto.
+    //
+    // Es trabajo duplicado: ffmpeg va a abrir el archivo igualmente y al
+    // hacerlo despierta el montaje él solo. Si de verdad no responde, no habrá
+    // segmentos y PrepararAsync devuelve null, que es donde se informa el error.
     var info = await Video.AnalizarAsync(ffprobePath, ruta, app.Logger, ctx.RequestAborted);
     var estrategia = Video.Decidir(ruta, info);
 
     var lista = await hls.PrepararAsync(tmdbId, ruta, estrategia, info, t ?? 0,
                                         anchoMaximo, ctx.RequestAborted);
     if (lista is null)
-        return Results.Problem(statusCode: 500, title: "No se pudo preparar el stream HLS");
+        return Results.Problem(
+            statusCode: (int)HttpStatusCode.ServiceUnavailable,
+            title: "No se pudo preparar la película",
+            detail: "La unidad de películas puede estar despertando. Reintenta en unos segundos.");
 
     // Copia en memoria, no Results.File: la lista sigue creciendo mientras
     // ffmpeg trabaja y declarar su tamaño produce un Content-Length mismatch.

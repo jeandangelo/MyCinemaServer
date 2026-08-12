@@ -123,12 +123,17 @@ public sealed class Hls
     }
 
     // La lista existe apenas ffmpeg escribe el primer segmento, pero entregarla
-    // con un solo segmento hace que el reproductor se quede sin datos casi de
-    // inmediato. Se esperan 3 para tener colchón.
+    // con uno solo hace que el reproductor se quede sin datos casi de inmediato.
+    // Se esperan 2 (~12 s de video): suficiente colchón y arranca antes que con 3.
+    //
+    // El plazo es generoso porque aquí se absorbe el despertar del montaje
+    // rclone: ya no hay un chequeo de accesibilidad previo que lo haga: ffmpeg
+    // abre el archivo y de paso despierta la unidad. Si al cabo de este tiempo
+    // no hay lista, es que de verdad no responde.
     private static async Task<string?> EsperarListaAsync(string carpeta, CancellationToken ct)
     {
         var lista = Path.Combine(carpeta, "playlist.m3u8");
-        var limite = DateTime.UtcNow.AddSeconds(45);
+        var limite = DateTime.UtcNow.AddSeconds(75);
 
         while (DateTime.UtcNow < limite && !ct.IsCancellationRequested)
         {
@@ -137,7 +142,7 @@ public sealed class Hls
                 try
                 {
                     var texto = await File.ReadAllTextAsync(lista, ct);
-                    if (texto.Split("#EXTINF").Length - 1 >= 3) return lista;
+                    if (texto.Split("#EXTINF").Length - 1 >= 2) return lista;
                 }
                 catch (IOException) { /* ffmpeg está escribiendo; reintentar */ }
             }
