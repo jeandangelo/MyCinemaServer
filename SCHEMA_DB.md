@@ -86,25 +86,21 @@ contrato y documentarla aquí.
 la operación y capturando el error de columna duplicada, en vez de consultar
 antes si existe: consultar y luego actuar son dos pasos donde debería haber uno.
 
-## ⚠️ Discrepancia sin resolver (ago-2026)
+## Nota de diagnóstico: cómo NO verificar esta base (ago-2026)
 
-Al implementar `LastPlayedAt` se observó que el servidor y un proceso externo
-leen **valores distintos** del mismo archivo:
+Al implementar `LastPlayedAt` pareció que el servidor y un proceso externo leían
+valores distintos del mismo archivo: el servidor escribía `ProgressSeconds =
+120.5` y lo devolvía por su API, mientras una lectura externa del `.db` seguía
+mostrando el valor anterior y no veía la columna nueva.
 
-- El servidor escribe `ProgressSeconds = 120.5` y su propia API lo devuelve.
-- Una lectura externa del mismo `.db` en ese instante devuelve `1903.8`, y no ve
-  la columna `LastPlayedAt` — mientras el `ALTER TABLE` del servidor falla con
-  "duplicate column", es decir, para él sí existe.
-- El `-wal` está en 0 bytes y `wal_checkpoint(TRUNCATE)` no reporta nada
-  pendiente; el `.db` no cambia de fecha de modificación pero el `-shm` sí.
+**No había tal problema.** Verificado a mano: el progreso se sincroniza en ambos
+sentidos entre la app WPF y el celular, que es lo que el contrato promete. La
+lectura externa era la que estaba equivocada.
 
-**Por qué importa:** toda la integración con la app WPF se apoya en que ambas
-comparten este archivo. Si de verdad no lo comparten, el progreso no se
-sincroniza entre PC y celular.
-
-**Cómo verificarlo (pendiente):** abrir la app WPF y comprobar si "continuar
-viendo" refleja lo reproducido desde el celular. Es la prueba que decide, y no
-puede hacerse desde una terminal.
+Queda como advertencia práctica: **inspeccionar este SQLite desde fuera mientras
+el servidor lo tiene abierto en WAL no da una vista fiable.** Para comprobar el
+estado real hay que preguntárselo al servidor (`GET /api/movies/{tmdbId}`) o
+abrir la app WPF — no leer el archivo por un tercer camino.
 
 ## Concurrencia (la app WPF y el servidor conviven)
 
