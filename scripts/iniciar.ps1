@@ -71,5 +71,43 @@ Add-Content $logServidor $(if ($listo) { "$unidad montada" }
 if (-not (Test-Path $servidorExe)) {
     throw "No existe el ejecutable en $servidorExe. Compilar con: dotnet publish -c Release -o publish"
 }
+
+# Cerrar cualquier instancia previa ANTES de arrancar.
+# Detener la tarea programada no basta: el exe es nieto de la tarea
+# (tarea -> powershell -> servidor) y el árbol no siempre se termina completo.
+# Si queda una instancia vieja con el puerto tomado, la nueva muere al enlazar
+# el socket ("address already in use") y el sistema sigue sirviendo el binario
+# antiguo — un fallo silencioso: la API responde, pero no es la versión nueva.
+# Política deliberada: se REEMPLAZA (no se reutiliza), para garantizar que lo
+# que corre es siempre el ejecutable recién publicado.
+$viejos = Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue
+foreach ($v in $viejos) {
+    Add-Content $logServidor "cerrando instancia previa (PID $($v.Id))" -Encoding utf8
+    try {
+        Stop-Process -Id $v.Id -Force -ErrorAction Stop
+        $v.WaitForExit(5000) | Out-Null
+    } catch {
+        Add-Content $logServidor "  no se pudo cerrar el PID $($v.Id): $($_.Exception.Message)" -Encoding utf8
+    }
+}
+
 Add-Content $logServidor "iniciando servidor..." -Encoding utf8
-& $servidorExe *>> $logServidor
+
+# La salida del servidor va por Start-Process y NO por "*>>": en PowerShell 5.1
+# ese operador escribe UTF-16LE, que mezclado con el UTF-8 de Add-Content deja
+# el log ilegible ("A p p l i c a t i o n   s t a r t e d"). Start-Process
+# vuelca los bytes crudos del proceso sin reinterpretarlos.
+# Los dos archivos deben ser distintos: Start-Process rechaza el mismo destino
+# para stdout y stderr.
+$salida = Join-Path $logs 'servidor.out.log'
+$errores = Join-Path $logs 'servidor.err.log'
+
+$proc = Start-Process -FilePath $servidorExe `
+                      -RedirectStandardOutput $salida `
+                      -RedirectStandardError  $errores `
+                      -NoNewWindow -PassThru
+
+# Esperar aquí mantiene la tarea programada reflejando el estado real del
+# servidor: si el proceso muere, la tarea termina.
+$proc.WaitForExit()
+Add-Content $logServidor "el servidor terminó con código $($proc.ExitCode)" -Encoding utf8
