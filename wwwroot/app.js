@@ -209,10 +209,32 @@ async function cerrarPlayer(opciones = {}) {
 $("btn-cerrar").onclick = () => cerrarPlayer();
 video.addEventListener("pause", () => { if (peliActual && !video.ended) reportarProgreso(); });
 video.addEventListener("ended", () => cerrarPlayer({ watched: true }));
+// El <video> SÍ sabe por qué falló: hay que preguntárselo en vez de suponer.
+// Antes esto mostraba siempre "¿la unidad está montada?" ante cualquier fallo
+// —de red, de códec, de fuente— y ese mensaje mandó horas de diagnóstico en la
+// dirección equivocada. Un error genérico con una causa concreta miente.
+const ERRORES_VIDEO = {
+  1: "Reproducción cancelada",
+  2: "RED: se cortó la conexión con el servidor",
+  3: "DECODIFICACIÓN: el dispositivo no pudo decodificar el video",
+  4: "FUENTE: el formato no es compatible o el servidor no la entregó",
+};
+
 video.addEventListener("error", () => {
   if (!peliActual) return;
-  avisar("El video no se pudo reproducir (¿la unidad de películas está montada?)", 6000);
+  const e = video.error;
+  const codigo = e ? e.code : 0;
+  const detalle = ERRORES_VIDEO[codigo] || "Error desconocido";
+  // El código se muestra a propósito: es lo que hay que reportar para
+  // distinguir un problema de red de uno de formato.
+  avisar(`[${codigo}] ${detalle}`, 10000);
+  console.error("video error", codigo, e && e.message, video.currentSrc);
 });
+
+// Un stall no es un error: el reproductor se quedó sin datos y espera. Se
+// distingue del fallo porque puede recuperarse solo.
+video.addEventListener("stalled", () => avisar("Sin datos: esperando al servidor…", 4000));
+video.addEventListener("waiting", () => avisar("Cargando…", 2500));
 
 // Si cierran la pestaña con el player abierto, no se pierde la sesión.
 window.addEventListener("pagehide", () => {
