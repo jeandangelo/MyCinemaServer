@@ -205,11 +205,32 @@ Diseño:
    | H.264 | DTS / TrueHD / AC3 | Remux de video + transcodificar solo audio a AAC |
    | HEVC / VC-1 / XviD | cualquiera | Transcodificar video |
 
-3. **Transcodificación por GPU con `h264_nvenc`.** La máquina tiene una **RTX 4060**,
-   que sostiene varios 1080p simultáneos en tiempo real dejando la CPU casi libre.
-   Con `libx264` por software esto sería inviable.
+3. **Transcodificación por GPU con `h264_nvenc`** en una RTX 4060.
 4. Cachear el resultado de `ffprobe` por archivo: es una lectura sobre la unidad rclone
    y no debe repetirse en cada reproducción.
+
+**IMPLEMENTADO (ago-2026).** Medidas reales sobre esta máquina, leyendo desde rclone:
+
+| Fuente | Pipeline | Velocidad |
+|---|---|---|
+| 1920×800 HEVC 10 bit | GPU→CPU→GPU (mal) | **0.97x** — por debajo de tiempo real |
+| 1920×800 HEVC 10 bit | 100% GPU (`-hwaccel cuda`) | **3.06x** |
+| 3840×1632 HEVC 10 bit → 1080p | 100% GPU + `scale_cuda` | **1.47x** |
+
+Conclusiones que corrigen la estimación inicial:
+- El pipeline **debe** mantener los frames en memoria de GPU. Bajarlos a memoria del
+  sistema para convertir 10→8 bits cuesta un factor de ~3 y deja el 1080p por debajo
+  de tiempo real.
+- `format=yuv420p` en `scale_cuda` es **obligatorio** con fuentes de 10 bits:
+  `h264_nvenc` no acepta p010 y ffmpeg **crashea** (no da error limpio) si falta.
+- Un 4K transcodifica a 1.47x: alcanza para **un** stream, no para dos simultáneos.
+  Por eso se reescala a 1080p por defecto (`AnchoMaximoTranscode`).
+- Hallazgo aparte: `-map 0:v:0 -map 0:a:0` es necesario. Sin mapeo explícito se
+  arrastran streams extra (carátulas mjpeg, pistas múltiples) que rompen el muxer.
+- El fallo de *Ichi the Killer* no era el códec de video sino
+  `Cannot write moov atom before EAC3 packets parsed`: EAC3 es incompatible con
+  `empty_moov` porque el header debe escribirse antes de parsear los paquetes.
+  Se resuelve recodificando solo el audio, sin tocar el video.
 
 **Limitación que se mantiene:** igual que con el remux, el seek libre no funciona sobre
 un stream generado al vuelo — solo reanudar con `?t=segundos`. Resolverlo de verdad

@@ -85,7 +85,7 @@ public class BibliotecaDb
             TieneArchivo: !string.IsNullOrEmpty(filePath),
             Contenedor: string.IsNullOrEmpty(filePath)
                 ? null : Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant(),
-            RequiereRemux: !string.IsNullOrEmpty(filePath) && Video.RequiereRemux(filePath));
+            RequiereRemux: !string.IsNullOrEmpty(filePath) && Video.RequiereProcesamiento(filePath));
     }
 
     // Biblioteca: todo lo que tiene metadata real (los stubs sin título que

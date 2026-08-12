@@ -31,6 +31,11 @@ app.Logger.LogInformation("SQLite en WAL: {Ruta}", db.DbPath);
 
 var timeoutArchivo = TimeSpan.FromSeconds(config.GetValue("MyCinema:TimeoutArchivoSegundos", 8));
 var ffmpegPath = config["MyCinema:FfmpegPath"] ?? "ffmpeg";
+var ffprobePath = config["MyCinema:FfprobePath"] ?? "ffprobe";
+// Techo de resolución al transcodificar. Un 4K reescalado a 1080p se codifica a
+// 1.47x tiempo real en una RTX 4060; sin reescalar no alcanzaría, y además
+// ningún celular necesita 4K.
+var anchoMaximo = config.GetValue("MyCinema:AnchoMaximoTranscode", 1920);
 
 // Cliente web estático (wwwroot: index.html + app.js + styles.css).
 app.UseDefaultFiles();
@@ -72,12 +77,21 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
             detail: "El montaje rclone (X:) no está sirviendo datos. " +
                     "Espera unos segundos y reintenta, o reinicia el montaje.");
 
-    if (!Video.RequiereRemux(ruta))
+    // La estrategia sale de los códecs reales (ffprobe, cacheado), no de la
+    // extensión: un .mkv puede traer h264 compatible o HEVC que el navegador
+    // no decodifica.
+    var info = await Video.AnalizarAsync(ffprobePath, ruta, app.Logger, ctx.RequestAborted);
+    var estrategia = Video.Decidir(ruta, info);
+
+    // Solo la vía directa conserva el seek libre del navegador (range requests).
+    // Todo lo que pasa por ffmpeg se genera al vuelo y únicamente admite
+    // reanudar desde un punto con ?t=segundos.
+    if (estrategia == Video.Estrategia.Directo)
         return Results.File(ruta, Video.ContentTypeDirecto(ruta), enableRangeProcessing: true);
 
-    // MKV → MP4 fragmentado al vuelo (sin recompresión).
     return Results.Stream(
-        salida => Video.RemuxAsync(ffmpegPath, ruta, t ?? 0, salida, ctx.RequestAborted, app.Logger),
+        salida => Video.ServirAsync(ffmpegPath, ruta, estrategia, info, t ?? 0,
+                                    anchoMaximo, salida, ctx.RequestAborted, app.Logger),
         contentType: "video/mp4");
 });
 
