@@ -108,7 +108,14 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 .player-superior {
   position: absolute; top: 0; left: 0; right: 0;
   display: flex; align-items: center; gap: 14px;
-  padding: max(12px, env(safe-area-inset-top)) 16px 24px;
+  /* Título a la izquierda, cerrar a la derecha. iOS Safari dibuja su control
+     de pantalla completa en la esquina superior IZQUIERDA del video, así que
+     ahí se deja hueco (56px) y el botón propio se va al otro extremo. */
+  justify-content: space-between;
+  padding: max(12px, env(safe-area-inset-top))
+           max(16px, env(safe-area-inset-right))
+           24px
+           max(56px, env(safe-area-inset-left));
   background: linear-gradient(rgba(0,0,0,.8), transparent);
   pointer-events: none;
 }

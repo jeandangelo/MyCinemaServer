@@ -42,6 +42,35 @@ public class BibliotecaDb
             throw new InvalidOperationException($"No se pudo activar WAL (journal_mode={modo})");
     }
 
+    // Añade LastPlayedAt si falta (contrato v2). Es la ÚNICA modificación de
+    // esquema que hace el servidor, y es aditiva: sqlite-net (la app WPF) ignora
+    // las columnas que no estén en su modelo, así que MyCinema sigue funcionando
+    // aunque todavía no conozca esta.
+    //
+    // Hacía falta porque "continuar viendo" tiene que ordenarse por lo último
+    // reproducido y no había ningún dato con esa información: WatchedAt es el
+    // diario de películas terminadas y AddedAt es cuándo se agregó a la
+    // biblioteca. Ninguno responde "¿cuál toqué hace un rato?".
+    // Se intenta el ALTER y se captura el error de columna duplicada, en vez de
+    // consultar antes si existe. Consultar y luego actuar es dos operaciones
+    // donde debería haber una: además de la condición de carrera, la detección
+    // por pragma_table_info daba un resultado distinto al de una lectura
+    // externa sobre el mismo archivo. Intentar la operación y tratar su fallo
+    // esperado como éxito no depende de que la introspección sea fiable.
+    public async Task<string> AsegurarEsquemaAsync()
+    {
+        await using var conn = await AbrirAsync();
+        try
+        {
+            await EjecutarAsync(conn, "ALTER TABLE LocalMovie ADD COLUMN LastPlayedAt INTEGER");
+            return "LastPlayedAt añadida (contrato v2)";
+        }
+        catch (SqliteException e) when (e.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase))
+        {
+            return "LastPlayedAt ya existía";
+        }
+    }
+
     private static async Task EjecutarAsync(SqliteConnection conn, string sql)
     {
         await using var cmd = conn.CreateCommand();
@@ -127,9 +156,13 @@ public class BibliotecaDb
         // ProgressSeconds es estado actual ("¿te quedó a medias?"). Al terminar
         // una película se pone ProgressSeconds = 0 e IsWatched = 1, así que sale
         // sola de esta lista; al reabrirla el progreso vuelve a subir y reaparece.
+        // Orden: lo último reproducido primero. Las que nunca se tocaron desde
+        // que existe LastPlayedAt quedan al final (COALESCE a 0), y se irán
+        // ordenando solas a medida que se reproduzcan.
         cmd.CommandText = $"SELECT {ColumnasPelicula} FROM LocalMovie " +
                           "WHERE ProgressSeconds > 5 " +
-                          "AND FilePath IS NOT NULL AND Title IS NOT NULL AND Title != ''";
+                          "AND FilePath IS NOT NULL AND Title IS NOT NULL AND Title != '' " +
+                          "ORDER BY COALESCE(LastPlayedAt, 0) DESC";
         var lista = new List<Pelicula>();
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync()) lista.Add(LeerPelicula((SqliteDataReader)r));
@@ -170,10 +203,15 @@ public class BibliotecaDb
     {
         await using var conn = await AbrirAsync();
         await using var cmd = conn.CreateCommand();
+        // LastPlayedAt se toca SIEMPRE, también al terminar: aunque la película
+        // salga de "continuar viendo", la marca sirve para ordenarla si se
+        // vuelve a empezar. Ticks de .NET, igual que el resto de fechas
+        // (convención de sqlite-net, ver SCHEMA_DB.md).
         cmd.CommandText = watched
-            ? "UPDATE LocalMovie SET ProgressSeconds = 0, IsWatched = 1 WHERE TmdbId = @id"
-            : "UPDATE LocalMovie SET ProgressSeconds = @s WHERE TmdbId = @id";
+            ? "UPDATE LocalMovie SET ProgressSeconds = 0, IsWatched = 1, LastPlayedAt = @ahora WHERE TmdbId = @id"
+            : "UPDATE LocalMovie SET ProgressSeconds = @s, LastPlayedAt = @ahora WHERE TmdbId = @id";
         cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@ahora", DateTime.Now.Ticks);
         if (!watched) cmd.Parameters.AddWithValue("@s", Math.Max(0, seconds));
         return await cmd.ExecuteNonQueryAsync() > 0;
     });

@@ -29,6 +29,9 @@ if (!File.Exists(db.DbPath))
 await db.ActivarWalAsync();
 app.Logger.LogInformation("SQLite en WAL: {Ruta}", db.DbPath);
 
+// Contrato v2: añade LastPlayedAt si falta (aditivo; la app WPF no se entera).
+app.Logger.LogInformation("Esquema: {Resultado}", await db.AsegurarEsquemaAsync());
+
 var timeoutArchivo = TimeSpan.FromSeconds(config.GetValue("MyCinema:TimeoutArchivoSegundos", 8));
 var ffmpegPath = config["MyCinema:FfmpegPath"] ?? "ffmpeg";
 var ffprobePath = config["MyCinema:FfprobePath"] ?? "ffprobe";

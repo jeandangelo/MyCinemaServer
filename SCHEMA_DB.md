@@ -1,6 +1,18 @@
 # SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
 
-**Versión del contrato: 1** (jul-2026). Este documento es la fuente de verdad de lo
+**Versión del contrato: 2** (ago-2026).
+
+> **Cambios de v1 → v2:**
+> - Nueva columna `LocalMovie.LastPlayedAt` (bigint, ticks .NET, nullable). La
+>   **crea el servidor** con `ALTER TABLE ... ADD COLUMN` al arrancar, de forma
+>   idempotente. Es aditiva: sqlite-net ignora las columnas que no están en su
+>   modelo, así que la app WPF sigue funcionando aunque no la conozca.
+> - La escribe el servidor en cada `POST /api/progress` (también al marcar como
+>   vista). Ordena "continuar viendo" por lo último reproducido, que antes no se
+>   podía: `WatchedAt` es el diario de películas terminadas y `AddedAt` es cuándo
+>   se agregó a la biblioteca; ninguno responde "¿cuál toqué hace un rato?".
+> - `PasswordHash` / `PasswordSalt` **siguen sin leerse** (ver más abajo). Eso
+>   cambiará cuando se implemente la autenticación real. Este documento es la fuente de verdad de lo
 que el servidor consume del SQLite de MyCinema. Regla espejo de `SCHEMA.md`
 (MyCinema ⇄ CineReel): **cualquier cambio de estas tablas/columnas en MyCinema sube
 la versión de este contrato y se refleja aquí**. El servidor define sus propios
@@ -64,9 +76,35 @@ Tablas ignoradas por completo: `SceneMarker` (legado), `sqlite_sequence`.
 
 ## Frontera de escritura (regla dura)
 
-El servidor escribe **únicamente** `LocalMovie.ProgressSeconds` y
-`LocalMovie.IsWatched`, vía `POST /api/progress`. Todo lo demás es lectura.
-Cualquier escritura nueva = subir la versión del contrato y documentarla aquí.
+El servidor escribe **únicamente** `LocalMovie.ProgressSeconds`,
+`LocalMovie.IsWatched` y `LocalMovie.LastPlayedAt`, vía `POST /api/progress`.
+Todo lo demás es lectura. Cualquier escritura nueva = subir la versión del
+contrato y documentarla aquí.
+
+Única excepción de esquema: el `ALTER TABLE` idempotente que añade
+`LastPlayedAt` al arrancar (`AsegurarEsquemaAsync`). Se implementa intentando
+la operación y capturando el error de columna duplicada, en vez de consultar
+antes si existe: consultar y luego actuar son dos pasos donde debería haber uno.
+
+## ⚠️ Discrepancia sin resolver (ago-2026)
+
+Al implementar `LastPlayedAt` se observó que el servidor y un proceso externo
+leen **valores distintos** del mismo archivo:
+
+- El servidor escribe `ProgressSeconds = 120.5` y su propia API lo devuelve.
+- Una lectura externa del mismo `.db` en ese instante devuelve `1903.8`, y no ve
+  la columna `LastPlayedAt` — mientras el `ALTER TABLE` del servidor falla con
+  "duplicate column", es decir, para él sí existe.
+- El `-wal` está en 0 bytes y `wal_checkpoint(TRUNCATE)` no reporta nada
+  pendiente; el `.db` no cambia de fecha de modificación pero el `-shm` sí.
+
+**Por qué importa:** toda la integración con la app WPF se apoya en que ambas
+comparten este archivo. Si de verdad no lo comparten, el progreso no se
+sincroniza entre PC y celular.
+
+**Cómo verificarlo (pendiente):** abrir la app WPF y comprobar si "continuar
+viendo" refleja lo reproducido desde el celular. Es la prueba que decide, y no
+puede hacerse desde una terminal.
 
 ## Concurrencia (la app WPF y el servidor conviven)
 
