@@ -2,61 +2,68 @@
 // Política de acceso de Tailscale para el tailnet de MyCinema.
 //
 // ESTE ARCHIVO ES LA FUENTE DE VERDAD. Se edita aquí, se versiona en git, y se
-// pega en https://login.tailscale.com/admin/acls — no al revés.
+// pega en la consola: Access controls → JSON editor. No al revés.
 //
-// El formato es HuJSON (JSON con comentarios y comas finales), que es lo que
-// acepta la consola de Tailscale.
+// El formato es HuJSON (JSON con comentarios y comas finales).
 //
 // ── Por qué existe ──────────────────────────────────────────────────────────
 // Tailscale instala una regla de firewall "Tailscale-In" que permite CUALQUIER
-// puerto de esta máquina a cualquiera dentro del tailnet. Con un solo usuario
-// da igual. Al compartir el nodo con alguien de confianza, esa persona podría
-// alcanzar cualquier servicio que esté escuchando — no solo el reproductor.
-//
-// La política por defecto de Tailscale es {"src": ["*"], "dst": ["*:*"]}:
-// todos con todo. Esto la reemplaza por el mínimo necesario.
+// puerto de esta máquina a cualquiera dentro del tailnet, y su política por
+// defecto es {"src": ["*"], "dst": ["*"], "ip": ["*"]}. Con un solo usuario da
+// igual. Al compartir el nodo con alguien, esa persona podría alcanzar
+// cualquier servicio escuchando — no solo el reproductor.
 //
 // ── Qué NO hace falta declarar ──────────────────────────────────────────────
-// Tailscale ya limita a los usuarios compartidos a la máquina concreta a la
-// que se les invitó, y las máquinas compartidas quedan en cuarentena (pueden
-// responder conexiones, no iniciarlas). Esto añade el límite de PUERTO, que es
-// lo que faltaba.
+// Tailscale ya limita a los usuarios compartidos a la máquina concreta a la que
+// se les invitó, y las máquinas compartidas quedan en cuarentena (responden
+// conexiones, no las inician). Esto añade el límite de PUERTO, que faltaba.
+//
+// ── Notas de sintaxis (aprendidas a los golpes) ─────────────────────────────
+//  * Este tailnet usa "grants", no "acls". Las dos formas funcionan, pero
+//    mezclarlas en un mismo archivo es pedir problemas.
+//  * En "grants", los puertos van en "ip" como "tcp:5089"; el destino es solo
+//    el host. (En la forma antigua "acls" sería "dst": ["host:puerto"].)
+//  * En "tests", "src" tiene que ser un USUARIO REAL. Un autogrupo ahí falla
+//    con: unknown user or host: "autogroup:member".
+//  * El bloque "ssh" viene en la política por defecto: si se omite al
+//    reemplazar el archivo, se desactiva Tailscale SSH sin previo aviso.
 //
 // ── Antes de guardar ────────────────────────────────────────────────────────
-// Usar la pestaña "Preview" de la consola. Una política mal escrita puede
-// dejarte sin acceso a tus propios dispositivos.
+// El editor valida y no aplica nada si algo falla. Aun así, tras guardar hay
+// que comprobar el acceso real desde el celular.
 // =============================================================================
 {
-  "acls": [
-    // 1. El dueño y sus dispositivos: sin restricciones entre ellos.
-    //    autogroup:member = cualquier miembro directo del tailnet.
-    {
-      "action": "accept",
-      "src":    ["autogroup:member"],
-      "dst":    ["*:*"],
-    },
+	// 1. El dueño y sus dispositivos: sin restricciones entre ellos.
+	//    autogroup:member = cualquier miembro directo del tailnet.
+	"grants": [
+		{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
 
-    // 2. Invitados (nodo compartido): SOLO el puerto del reproductor, y solo
-    //    por TCP. autogroup:shared = quien aceptó una invitación de
-    //    compartición, sin tener que enumerar correos uno por uno.
-    //
-    //    100.81.114.97 es la IP de esta máquina en el tailnet. Es estable
-    //    mientras no se elimine y recree el nodo; si eso pasa, actualizar aquí.
-    {
-      "action": "accept",
-      "proto":  "tcp",
-      "src":    ["autogroup:shared"],
-      "dst":    ["100.81.114.97:5089"],
-    },
-  ],
+		// 2. Invitados (nodo compartido): SOLO el puerto del reproductor, y
+		//    solo TCP. autogroup:shared = quien aceptó una invitación, sin
+		//    tener que enumerar correos uno por uno.
+		//
+		//    100.81.114.97 es la IP de esta máquina en el tailnet. Es estable
+		//    mientras no se elimine y recree el nodo; si eso pasa, actualizar.
+		{"src": ["autogroup:shared"], "dst": ["100.81.114.97"], "ip": ["tcp:5089"]},
+	],
 
-  // Verificación de la política. La consola avisa si alguna deja de cumplirse,
-  // así que un cambio futuro que rompa el acceso se detecta al guardar y no
-  // cuando alguien no puede ver una película.
-  "tests": [
-    {
-      "src":    "autogroup:member",
-      "accept": ["100.81.114.97:5089"],
-    },
-  ],
+	// Sin cambios respecto al valor por defecto de Tailscale.
+	"ssh": [
+		{
+			"action": "check",
+			"src":    ["autogroup:member"],
+			"dst":    ["autogroup:self"],
+			"users":  ["autogroup:nonroot", "root"],
+		},
+	],
+
+	// Verificación de la política: la consola la ejecuta en cada guardado, así
+	// que un cambio futuro que rompa el acceso se detecta al guardar y no
+	// cuando alguien no puede ver una película.
+	"tests": [
+		{
+			"src":    "jeandangelous.90@gmail.com",
+			"accept": ["100.81.114.97:5089"],
+		},
+	],
 }
