@@ -100,10 +100,34 @@ var ipsLan = NetworkInterface.GetAllNetworkInterfaces()
     .Where(a => a.AddressFamily == AddressFamily.InterNetwork)
     .ToList();
 
+// Tailscale: direcciones del rango CGNAT 100.64.0.0/10, que es el espacio que
+// usa para su red privada. Se detectan por rango y no por nombre de interfaz
+// porque el filtro de "puerta de enlace" de arriba las descarta: un túnel no
+// tiene gateway. Estas son las URLs que funcionan DESDE FUERA de la casa.
+var ipsTailscale = NetworkInterface.GetAllNetworkInterfaces()
+    .Where(ni => ni.OperationalStatus == OperationalStatus.Up)
+    .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+    .Select(u => u.Address)
+    .Where(a => a.AddressFamily == AddressFamily.InterNetwork && EsRangoTailscale(a))
+    .ToList();
+
+// 100.64.0.0/10 = los primeros 10 bits fijos: 100.64.x.x a 100.127.x.x
+static bool EsRangoTailscale(IPAddress ip)
+{
+    var b = ip.GetAddressBytes();
+    return b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+}
+
 // URL recomendada: el nombre .local (mDNS/Bonjour) NO cambia aunque el router
 // reasigne la IP por DHCP. Es la que conviene guardar en el celular.
-app.Logger.LogInformation("URL estable (guárdala en el celular): http://{Host}.local:{Puerto}",
+app.Logger.LogInformation("URL estable en la LAN: http://{Host}.local:{Puerto}",
     Environment.MachineName.ToLowerInvariant(), puerto);
+
+foreach (var ip in ipsTailscale)
+    app.Logger.LogInformation("URL por Tailscale (funciona fuera de casa): http://{Ip}:{Puerto}", ip, puerto);
+
+if (ipsTailscale.Count == 0)
+    app.Logger.LogInformation("Tailscale no detectado: solo habrá acceso desde la red local.");
 
 if (ipsLan.Count == 0)
     app.Logger.LogWarning("No se detectó una IP de LAN con puerta de enlace; " +
