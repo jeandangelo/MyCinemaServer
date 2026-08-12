@@ -118,8 +118,17 @@ public class BibliotecaDb
     {
         await using var conn = await AbrirAsync();
         await using var cmd = conn.CreateCommand();
+        // "Continuar viendo" = hay progreso pendiente, punto. NO se filtra por
+        // IsWatched: una película ya vista que se está reviendo tiene que volver
+        // a aparecer aquí, conservando su marca de vista.
+        //
+        // El modelo funciona porque las dos columnas responden preguntas
+        // distintas: IsWatched es historial ("¿la viste alguna vez?") y
+        // ProgressSeconds es estado actual ("¿te quedó a medias?"). Al terminar
+        // una película se pone ProgressSeconds = 0 e IsWatched = 1, así que sale
+        // sola de esta lista; al reabrirla el progreso vuelve a subir y reaparece.
         cmd.CommandText = $"SELECT {ColumnasPelicula} FROM LocalMovie " +
-                          "WHERE ProgressSeconds > 5 AND IsWatched = 0 " +
+                          "WHERE ProgressSeconds > 5 " +
                           "AND FilePath IS NOT NULL AND Title IS NOT NULL AND Title != ''";
         var lista = new List<Pelicula>();
         await using var r = await cmd.ExecuteReaderAsync();
