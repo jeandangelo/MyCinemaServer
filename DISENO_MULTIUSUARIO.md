@@ -232,10 +232,35 @@ Conclusiones que corrigen la estimación inicial:
   `empty_moov` porque el header debe escribirse antes de parsear los paquetes.
   Se resuelve recodificando solo el audio, sin tocar el video.
 
-**Limitación que se mantiene:** igual que con el remux, el seek libre no funciona sobre
-un stream generado al vuelo — solo reanudar con `?t=segundos`. Resolverlo de verdad
-exige segmentar en **HLS**, que es el paso natural siguiente y da además calidad
-adaptativa.
+### E.1 — HLS deja de ser opcional (hallazgo ago-2026)
+
+Con los códecs ya resueltos, en el iPhone **seguían fallando exactamente las mismas
+películas**: las 3 servidas como MP4 directo funcionaban y las 4 que pasan por ffmpeg
+no, sin importar su códec. El patrón no era de códecs sino de **transporte**:
+
+| | MP4 directo | Stream por pipe |
+|---|---|---|
+| Respuesta | `206 Partial Content` | `200 OK` |
+| `Accept-Ranges` | `bytes` | ausente |
+| `Content-Range` | presente | ausente |
+| Transferencia | longitud conocida | `chunked` |
+
+**iOS Safari exige soporte de rangos de bytes para reproducir video.** Envía un
+`Range: bytes=0-1` de sondeo y, si la respuesta es 200 sin capacidad de rangos, se
+niega a reproducir.
+
+Y no se puede dar rangos sobre un stream generado al vuelo: responder "los bytes
+500000 al 600000" exigiría saber de antemano dónde caen, cosa que solo se sabe
+transcodificando el archivo completo.
+
+**Consecuencia:** el MP4 fragmentado por pipe es un callejón sin salida para iOS.
+La solución es **HLS**: partir el video en segmentos con una lista `.m3u8`. Cada
+segmento es un archivo con tamaño conocido, iOS lo reproduce nativamente (Apple
+inventó el formato), y de paso vuelve el seek libre y se habilita la calidad
+adaptativa para el límite de subida.
+
+Deja de ser "el paso natural siguiente" y pasa a ser **requisito** para cumplir el
+objetivo del proyecto.
 
 ---
 
