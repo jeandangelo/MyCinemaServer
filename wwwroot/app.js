@@ -160,11 +160,19 @@ function ponerSubtitulos(tmdbId) {
   pista.default = true;
   video.appendChild(pista);
 
-  // El atributo `default` no basta en todos los navegadores: hay que poner el
-  // modo a "showing" una vez que la pista existe en textTracks.
-  pista.addEventListener("load", () => {
+  // El atributo `default` no basta: hay navegadores que lo ignoran y en iOS el
+  // momento en que la pista queda disponible no es predecible. Se fuerza el
+  // modo "showing" en cada punto donde puede estar ya lista, porque hacerlo de
+  // más es inocuo y hacerlo de menos deja los subtítulos invisibles aunque el
+  // servidor los haya entregado bien.
+  const encender = () => {
     for (const t of video.textTracks) t.mode = "showing";
-  });
+  };
+
+  pista.addEventListener("load", encender);
+  video.addEventListener("loadedmetadata", encender, { once: true });
+  video.addEventListener("playing", encender, { once: true });
+  setTimeout(encender, 1500);
 }
 
 function formatear(seg) {
@@ -256,10 +264,29 @@ video.addEventListener("error", () => {
   console.error("video error", codigo, e && e.message, video.currentSrc);
 });
 
-// Un stall no es un error: el reproductor se quedó sin datos y espera. Se
-// distingue del fallo porque puede recuperarse solo.
-video.addEventListener("stalled", () => avisar("Sin datos: esperando al servidor…", 4000));
-video.addEventListener("waiting", () => avisar("Cargando…", 2500));
+// Quedarse sin buffer NO es un error: el reproductor espera y suele
+// recuperarse solo. Pero avisar en cada ocurrencia era ruido — "waiting" salta
+// en cualquier pausa normal de red— y encima el texto anterior ("esperando
+// datos del servidor") se confundía con los subtítulos.
+//
+// Solo se avisa si el vacío DURA: tres segundos sin recuperarse ya es algo que
+// el usuario nota, y entonces el mensaje informa en vez de alarmar.
+let avisoBuffer = null;
+const marcarEspera = () => {
+  if (avisoBuffer) return;
+  avisoBuffer = setTimeout(() => {
+    avisar("El video va lento: cargando…", 3000);
+    avisoBuffer = null;
+  }, 3000);
+};
+const cancelarEspera = () => {
+  if (avisoBuffer) { clearTimeout(avisoBuffer); avisoBuffer = null; }
+};
+
+video.addEventListener("waiting", marcarEspera);
+video.addEventListener("stalled", marcarEspera);
+video.addEventListener("playing", cancelarEspera);
+video.addEventListener("canplay", cancelarEspera);
 
 // Si cierran la pestaña con el player abierto, no se pierde la sesión.
 window.addEventListener("pagehide", () => {

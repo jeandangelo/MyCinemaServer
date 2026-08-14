@@ -37,6 +37,10 @@ public sealed class Subtitulos
     // no cambie. Guarda la ruta del .vtt, o null si se comprobó que no hay.
     private readonly ConcurrentDictionary<string, string?> _resultados = new();
 
+    // Extracciones en curso, para no lanzar dos veces la misma sobre un archivo
+    // de varios GB si el reproductor reintenta.
+    private readonly ConcurrentDictionary<string, bool> _extrayendo = new();
+
     public Subtitulos(string ffmpegPath, string ffprobePath, ILogger log)
     {
         _ffmpeg = ffmpegPath;
@@ -93,13 +97,41 @@ public sealed class Subtitulos
             return await ConvertirAsync($"{charenc}-i \"{externo}\"", destino, ct, origenCues);
         }
 
-        // 2. Pista de texto incrustada.
+        // 2. Pista de texto incrustada. Se extrae EN SEGUNDO PLANO y se
+        //    responde que todavía no hay.
+        //
+        //    Extraer de un MKV obliga a recorrer el archivo entero (las pistas
+        //    van entrelazadas con el video), y sobre la unidad rclone eso son
+        //    minutos leyendo desde Drive. Hacerlo dentro de la petición
+        //    bloqueaba al cliente Y, peor, competía por la unidad con el ffmpeg
+        //    que estaba generando los segmentos de la propia película: el
+        //    reproductor se quedaba sin datos y moría con MEDIA_ERR_SRC_NOT_
+        //    SUPPORTED. Es decir, pedir los subtítulos rompía la reproducción.
+        //
+        //    Con esto, la primera vez la película se ve sin subtítulos y la
+        //    siguiente ya los tiene. Degradar una función secundaria es
+        //    preferible a tumbar la principal.
         var indice = await BuscarPistaTextoAsync(archivo, ct);
         if (indice is not null)
         {
-            _log.LogInformation("Subtítulos: pista incrustada #{I} de {Archivo} (puede tardar: " +
-                                "hay que recorrer el archivo)", indice, Path.GetFileName(archivo));
-            return await ConvertirAsync($"-i \"{archivo}\" -map 0:{indice}", destino, ct);
+            if (_extrayendo.TryAdd(archivo, true))
+            {
+                _log.LogInformation("Subtítulos: extrayendo la pista #{I} de {Archivo} en segundo plano",
+                                    indice, Path.GetFileName(archivo));
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var r = await ConvertirAsync($"-i \"{archivo}\" -map 0:{indice}", destino,
+                                                     CancellationToken.None);
+                        _resultados[archivo] = r;
+                        _log.LogInformation("Subtítulos: {Archivo} {Estado}", Path.GetFileName(archivo),
+                                            r is not null ? "listos para la próxima reproducción" : "no se pudieron extraer");
+                    }
+                    finally { _extrayendo.TryRemove(archivo, out _); }
+                }, CancellationToken.None);
+            }
+            return null;   // esta vez no hay; la próxima sí
         }
 
         _log.LogInformation("Subtítulos: {Archivo} no tiene ninguno utilizable", Path.GetFileName(archivo));
