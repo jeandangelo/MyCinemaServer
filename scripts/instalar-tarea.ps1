@@ -20,17 +20,26 @@ $ErrorActionPreference = 'Stop'
 
 $nombre  = 'MyCinemaServer'
 $script  = Join-Path $PSScriptRoot 'iniciar.ps1'
+$lanzador = Join-Path $PSScriptRoot 'iniciar-silencioso.vbs'
 
-if (-not (Test-Path $script)) { throw "No se encuentra $script" }
+if (-not (Test-Path $script))   { throw "No se encuentra $script" }
+if (-not (Test-Path $lanzador)) { throw "No se encuentra $lanzador" }
 
 if (Get-ScheduledTask -TaskName $nombre -ErrorAction SilentlyContinue) {
     Write-Host "La tarea '$nombre' ya existe. Se reemplaza." -ForegroundColor Yellow
     Unregister-ScheduledTask -TaskName $nombre -Confirm:$false
 }
 
+# Se lanza con wscript, no con powershell.exe directamente.
+#
+# La tarea corre en la sesión interactiva (obligatorio: rclone monta X: dentro
+# de una sesión y las letras de unidad no se comparten entre sesiones). Eso
+# hacía parpadear una consola cada 5 minutos: -WindowStyle Hidden no lo evita
+# porque Windows crea la ventana antes de que PowerShell pueda ocultarse.
+# wscript.exe no tiene consola propia y lanza PowerShell ya oculto.
 $accion = New-ScheduledTaskAction `
-    -Execute 'powershell.exe' `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+    -Execute 'wscript.exe' `
+    -Argument "`"$lanzador`""
 
 # DOS disparadores, por razones distintas:
 #  1. Al iniciar sesión: el caso normal.
