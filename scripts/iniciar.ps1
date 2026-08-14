@@ -15,23 +15,6 @@
 
 $ErrorActionPreference = 'Stop'
 
-# Si ya hay un servidor SANO, no se toca y se sale.
-#
-# Esto es lo que permite ejecutar el script cada pocos minutos como vigilante:
-# se levanta lo que falte sin cortar una película en curso. Hace falta porque
-# depender de un solo disparador no alcanza — el de "al iniciar sesión" no se
-# activa cuando Windows tiene el Inicio rápido puesto, porque apagar el PC
-# hiberna la sesión en vez de cerrarla y al encender no hay inicio de sesión.
-#
-# Sano = el proceso existe Y la API responde. Un proceso vivo que no responde
-# es peor que ninguno: ocupa el puerto y no sirve nada.
-try {
-    if (Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue) {
-        $r = Invoke-WebRequest 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
-        if ($r.StatusCode -eq 200) { exit 0 }
-    }
-} catch { /* no responde: sigue el arranque normal, que cierra lo que haya */ }
-
 # ── Rutas (ajustar aquí si algo se mueve) ────────────────────────────────────
 $rclone       = 'C:\rclone\rclone.exe'
 $remoto       = 'mydrive:'
@@ -68,29 +51,70 @@ $marca       = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $logRclone   = Join-Path $logs 'rclone.log'
 $logServidor = Join-Path $logs 'servidor.log'
 
-Add-Content $logServidor "`n===== $marca | arranque =====" -Encoding utf8
+function Registrar($texto) { Add-Content $logServidor $texto -Encoding utf8 }
 
 # ── 1. Montaje rclone ────────────────────────────────────────────────────────
-$yaCorre = Get-Process -Name 'rclone' -ErrorAction SilentlyContinue
-if ($yaCorre) {
-    Add-Content $logServidor "rclone ya estaba corriendo (PID $($yaCorre.Id -join ', '))" -Encoding utf8
+#
+# El proceso vivo NO basta como señal de salud: hay que comprobar la UNIDAD.
+# Caso real (13-ago-2026): al encender el PC, rclone arrancó antes de que la red
+# estuviera lista y murió con
+#   CRITICAL: couldn't fetch token: lookup oauth2.googleapis.com: no such host
+# X: nunca apareció. Y como el servidor SÍ responde —el catálogo sale del SQLite
+# en C:, no del montaje— un vigilante que solo mirara la API lo habría dado todo
+# por sano mientras ninguna película se podía reproducir.
+#
+# Regla: la salud de cada componente se mide por lo que ese componente PROVEE,
+# no por que su proceso exista.
+$montada = Test-Path "$unidad\"
+$rclonePid = Get-Process -Name 'rclone' -ErrorAction SilentlyContinue
+
+if ($montada) {
+    Registrar "$unidad ya estaba montada"
 } else {
+    Registrar "$unidad NO responde -> (re)iniciando rclone"
+
+    # Un rclone vivo sin unidad montada es un zombi: hay que cerrarlo antes de
+    # lanzar otro, o quedan dos peleando por el mismo punto de montaje.
+    foreach ($z in $rclonePid) {
+        Registrar "  cerrando rclone zombi (PID $($z.Id))"
+        try { Stop-Process -Id $z.Id -Force -ErrorAction Stop } catch { }
+    }
+    if ($rclonePid) { Start-Sleep -Seconds 2 }
+
     if (-not (Test-Path $rclone)) { throw "No existe rclone en $rclone" }
     Start-Process -FilePath $rclone `
                   -ArgumentList ($flagsRclone + @('--log-file', $logRclone, '--log-level', 'INFO')) `
                   -WindowStyle Hidden
-    Add-Content $logServidor "rclone lanzado" -Encoding utf8
+    Registrar "  rclone lanzado"
+
+    # Esperar a que la unidad responda de verdad (máx. 60 s). Es generoso a
+    # propósito: el fallo original fue arrancar antes de que hubiera red, y el
+    # siguiente intento del vigilante llega recién en 5 minutos.
+    $limite = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $limite) {
+        if (Test-Path "$unidad\") { $montada = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    Registrar $(if ($montada) { "  $unidad montada" }
+                else { "  AVISO: $unidad sigue sin responder; se reintenta en el próximo ciclo" })
 }
 
-# ── 2. Esperar a que el montaje responda (máx. 40 s) ─────────────────────────
-$limite = (Get-Date).AddSeconds(40)
-$listo  = $false
-while ((Get-Date) -lt $limite) {
-    if (Test-Path "$unidad\") { $listo = $true; break }
-    Start-Sleep -Milliseconds 500
-}
-Add-Content $logServidor $(if ($listo) { "$unidad montada" }
-                          else { "AVISO: $unidad no respondió en 40s; el servidor arranca igual y devolverá 503 hasta que aparezca" }) -Encoding utf8
+# ── 2. ¿Hace falta tocar el servidor? ────────────────────────────────────────
+#
+# Si ya responde, se deja en paz: esto permite ejecutar el script cada pocos
+# minutos como vigilante sin cortar una película en curso. La comprobación va
+# DESPUÉS de arreglar el montaje, no antes: si no, un servidor sano enmascara
+# una unidad caída y el script se va sin hacer nada — que es exactamente el
+# fallo que motivó esta reescritura.
+try {
+    if (Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue) {
+        $r = Invoke-WebRequest 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
+        if ($r.StatusCode -eq 200) {
+            Registrar "servidor sano; nada que hacer"
+            exit 0
+        }
+    }
+} catch { Registrar "el servidor no responde: se reinicia" }
 
 # ── 3. Servidor en primer plano ──────────────────────────────────────────────
 # Queda en primer plano a propósito: así la tarea programada refleja el estado
@@ -132,9 +156,19 @@ $errores = Join-Path $logs 'servidor.err.log'
 $proc = Start-Process -FilePath $servidorExe `
                       -RedirectStandardOutput $salida `
                       -RedirectStandardError  $errores `
-                      -NoNewWindow -PassThru
+                      -WindowStyle Hidden -PassThru
 
-# Esperar aquí mantiene la tarea programada reflejando el estado real del
-# servidor: si el proceso muere, la tarea termina.
-$proc.WaitForExit()
-Add-Content $logServidor "el servidor terminó con código $($proc.ExitCode)" -Encoding utf8
+# NO se espera al proceso, a propósito.
+#
+# Antes había un $proc.WaitForExit() aquí para que la tarea programada reflejara
+# el estado del servidor. El efecto colateral lo invalidaba todo: mientras el
+# servidor corría, la tarea figuraba como "Running", y con MultipleInstances =
+# IgnoreNew el disparador repetido cada 5 minutos se ignoraba. Es decir, el
+# vigilante solo podía actuar cuando el servidor ya estaba caído — justo el
+# caso que NO cubría, porque el fallo real era un servidor sano con la unidad
+# rclone muerta.
+#
+# Saliendo de inmediato, la tarea vuelve a "Ready" y el ciclo de 5 minutos sí
+# se ejecuta. Detener el servidor es trabajo de detener.ps1, que lo mata
+# explícitamente (Stop-ScheduledTask nunca bastó para eso de todos modos).
+Add-Content $logServidor "servidor iniciado (PID $($proc.Id)); el vigilante seguirá comprobándolo" -Encoding utf8
