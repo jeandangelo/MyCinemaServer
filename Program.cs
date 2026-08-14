@@ -40,6 +40,7 @@ var ffprobePath = config["MyCinema:FfprobePath"] ?? "ffprobe";
 // ningún celular necesita 4K.
 var anchoMaximo = config.GetValue("MyCinema:AnchoMaximoTranscode", 1920);
 var hls = new Hls(ffmpegPath, app.Logger);
+var subs = new Subtitulos(ffmpegPath, ffprobePath, app.Logger);
 
 // Cliente web estático (wwwroot: index.html + app.js + styles.css).
 app.UseDefaultFiles();
@@ -97,6 +98,21 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
         salida => Video.ServirAsync(ffmpegPath, ruta, estrategia, info, t ?? 0,
                                     anchoMaximo, salida, ctx.RequestAborted, app.Logger),
         contentType: "video/mp4");
+});
+
+// Subtítulos en WebVTT. Los navegadores NO entienden .srt: el <track> del
+// elemento <video> solo acepta WebVTT, así que aunque el .srt esté junto a la
+// película hay que convertirlo y servirlo. Devuelve 404 si no hay ninguno
+// utilizable; el cliente lo trata como "esta película no tiene subtítulos".
+app.MapGet("/api/subtitles/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+{
+    var ruta = await db.GetRutaArchivoAsync(tmdbId);
+    if (ruta is null) return Results.NotFound();
+
+    var vtt = await subs.ObtenerVttAsync(ruta, ctx.RequestAborted);
+    return vtt is not null
+        ? Results.File(vtt, "text/vtt; charset=utf-8")
+        : Results.NotFound();
 });
 
 // Cerrar la sesión HLS al salir del reproductor. Sin esto ffmpeg sigue

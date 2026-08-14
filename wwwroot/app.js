@@ -113,6 +113,8 @@ function reproducir(peli) {
   $("titulo-player").textContent = peli.title;
   mostrar("player");
 
+  ponerSubtitulos(peli.tmdbId);
+
   if (peli.requiereRemux) {
     // Vía HLS. El pipe de /api/stream NO sirve aquí: iOS Safari exige soporte
     // de rangos de bytes y un MP4 fragmentado generado al vuelo no puede
@@ -140,6 +142,29 @@ function reproducir(peli) {
 
   video.play().catch(() => { /* el gesto del usuario ya cuenta como interacción */ });
   timerProgreso = setInterval(() => reportarProgreso(), 30000);
+}
+
+// Los navegadores solo entienden WebVTT en un <track>; el servidor convierte
+// el .srt (o la pista incrustada) al vuelo. Si la película no tiene subtítulos
+// el endpoint responde 404 y el navegador simplemente no muestra nada — no
+// hace falta preguntar antes.
+function ponerSubtitulos(tmdbId) {
+  // Limpiar los de la película anterior: el <video> se reutiliza.
+  video.querySelectorAll("track").forEach((t) => t.remove());
+
+  const pista = document.createElement("track");
+  pista.kind = "subtitles";
+  pista.label = "Español";
+  pista.srclang = "es";
+  pista.src = `/api/subtitles/${tmdbId}`;
+  pista.default = true;
+  video.appendChild(pista);
+
+  // El atributo `default` no basta en todos los navegadores: hay que poner el
+  // modo a "showing" una vez que la pista existe en textTracks.
+  pista.addEventListener("load", () => {
+    for (const t of video.textTracks) t.mode = "showing";
+  });
 }
 
 function formatear(seg) {

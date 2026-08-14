@@ -107,7 +107,24 @@ if ($montada) {
 # una unidad caída y el script se va sin hacer nada — que es exactamente el
 # fallo que motivó esta reescritura.
 try {
-    if (Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue) {
+    $vivo = @(Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue)
+
+    # No basta con que RESPONDA: tiene que ser el binario correcto.
+    # Caso real: quedó corriendo el exe de bin\Debug (arrancado a mano o desde
+    # el IDE), y como respondía 200, el vigilante lo daba por sano y nunca
+    # levantaba el de publish\. Resultado: un servidor perfectamente vivo
+    # sirviendo código de días atrás, sin ninguna señal de que algo iba mal.
+    $esperado = [IO.Path]::GetFullPath($servidorExe)
+    $intruso = $vivo | Where-Object {
+        try { [IO.Path]::GetFullPath($_.Path) -ne $esperado } catch { $false }
+    }
+
+    if ($intruso) {
+        Registrar "hay un servidor corriendo desde otra ruta:"
+        foreach ($i in $intruso) { Registrar "  PID $($i.Id) -> $($i.Path)" }
+        Registrar "  se reemplaza por $esperado"
+    }
+    elseif ($vivo) {
         $r = Invoke-WebRequest 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
         if ($r.StatusCode -eq 200) {
             Registrar "servidor sano; nada que hacer"
