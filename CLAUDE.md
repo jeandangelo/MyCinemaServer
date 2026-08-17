@@ -64,6 +64,31 @@ rclone copy "C:\_tmp\PELICULA.mp4" "mydrive:Peliculas/" --retries 30 --low-level
 Dejar el `.srt` con el **mismo nombre base** que el video, en la misma carpeta:
 es la ruta de subtítulos barata y la única que nunca falla.
 
+## Decisión pendiente: qué es "la biblioteca" (planteada 16-ago-2026)
+Hoy conviven **dos definiciones distintas** de biblioteca, y no coinciden:
+
+| Dónde | Criterio | Cuántas |
+|---|---|---|
+| MyCinema WPF (`DatabaseService.GetLibraryAsync`) | `IsWatched == true` | 6 |
+| Este servidor (`BibliotecaDb.GetPeliculasAsync`) | `Title != ''` | 18 |
+| Cliente web (`wwwroot/app.js`, filtro de la grilla) | `tieneArchivo` | 14 |
+
+Por eso en MyCinema aparecen películas **sin archivo enlazado** (hoy: "El día de
+la revelación"): su biblioteca es en realidad una lista de vistas.
+
+**Lo que Jean quiere**: una sola biblioteca = las que **tienen archivo enlazado**
+(`FilePath != null`), y las vistas como una **lista aparte**. No implementado
+todavía; hablado, no decidido en detalle.
+
+Cuando se haga, ojo con esto:
+- El cambio grueso es en **MyCinema**, no aquí: `GetLibraryAsync()` filtra por
+  `IsWatched` y debería filtrar por `FilePath`, más una consulta nueva para vistas.
+- Aquí el filtro ya existe pero está en el **cliente** (`app.js`), no en la
+  consulta. Conviene subirlo a `GetPeliculasAsync()` para que la API y la UI
+  digan lo mismo — hoy la API devuelve 18 y la grilla muestra 14.
+- No hay cambio de esquema: `IsWatched` y `FilePath` ya existen. Es semántica de
+  consulta, así que probablemente no toca `SCHEMA_DB.md`.
+
 ## Arquitectura (una autoridad por decisión)
 - `Data/BibliotecaDb.cs` — ÚNICO punto de acceso al SQLite. SELECT explícitos
   de las columnas del contrato (nunca `*`). WAL al arrancar, busy_timeout=5000,
