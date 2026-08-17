@@ -53,7 +53,18 @@ public sealed class Subtitulos
     public async Task<string?> ObtenerVttAsync(string archivo, CancellationToken ct)
     {
         if (_resultados.TryGetValue(archivo, out var cacheado))
-            return cacheado is not null && File.Exists(cacheado) ? cacheado : null;
+        {
+            if (cacheado is null)
+                return null;                       // se comprobó que no hay: definitivo
+
+            if (File.Exists(cacheado))
+                return cacheado;
+
+            // El .vtt estaba cacheado pero ya no está en disco. Pasa de verdad:
+            // Storage Sense vacía el TEMP cuando falta espacio. Se olvida la
+            // entrada y se regenera, en lugar de servir una ruta muerta.
+            _resultados.TryRemove(archivo, out _);
+        }
 
         var destino = Path.Combine(_cache, NombreCache(archivo));
         if (File.Exists(destino))
@@ -62,12 +73,24 @@ public sealed class Subtitulos
             return destino;
         }
 
-        var resultado = await GenerarAsync(archivo, destino, ct);
-        _resultados[archivo] = resultado;
+        var (resultado, definitivo) = await GenerarAsync(archivo, destino, ct);
+
+        // El "no hay subtítulos" solo se recuerda cuando es DEFINITIVO (la
+        // película no tiene ninguna pista utilizable). Un fallo pasajero
+        // —contención con rclone, caché recién borrada, extracción en curso— no
+        // debe condenar a la película hasta el próximo reinicio del servidor.
+        if (resultado is not null || definitivo)
+            _resultados[archivo] = resultado;
+
         return resultado;
     }
 
-    private async Task<string?> GenerarAsync(string archivo, string destino, CancellationToken ct)
+    // Devuelve la ruta del .vtt y si el resultado es DEFINITIVO. "Definitivo"
+    // significa que se comprobó que esta película no tiene subtítulos utilizables
+    // y no hace falta volver a mirar; lo contrario (fallo o extracción en curso)
+    // debe reintentarse en la siguiente petición.
+    private async Task<(string? ruta, bool definitivo)> GenerarAsync(
+        string archivo, string destino, CancellationToken ct)
     {
         // 1. Externo junto al video. Se busca en la MISMA carpeta que el
         //    archivo, así funciona tanto con las películas sueltas como con las
@@ -94,7 +117,12 @@ public sealed class Subtitulos
             // le dice a ffmpeg la codificación correcta desde el principio.
             var charenc = EsUtf8Valido(externo) ? "" : "-sub_charenc CP1252 ";
             var origenCues = ContarCues(externo);
-            return await ConvertirAsync($"{charenc}-i \"{externo}\"", destino, ct, origenCues);
+            var convertido = await ConvertirAsync($"{charenc}-i \"{externo}\"", destino, ct, origenCues);
+
+            // Hay un .srt al lado: si la conversión falló es un problema puntual
+            // (codificación rara, unidad ocupada), no una ausencia de subtítulos.
+            // Se reintenta en la próxima petición.
+            return (convertido, definitivo: false);
         }
 
         // 2. Pista de texto incrustada. Se extrae EN SEGUNDO PLANO y se
@@ -131,11 +159,12 @@ public sealed class Subtitulos
                     finally { _extrayendo.TryRemove(archivo, out _); }
                 }, CancellationToken.None);
             }
-            return null;   // esta vez no hay; la próxima sí
+            // Esta vez no hay, pero SÍ existe la pista: no es definitivo.
+            return (null, definitivo: false);
         }
 
         _log.LogInformation("Subtítulos: {Archivo} no tiene ninguno utilizable", Path.GetFileName(archivo));
-        return null;
+        return (null, definitivo: true);
     }
 
     private static string? BuscarExterno(string archivo)
@@ -152,16 +181,23 @@ public sealed class Subtitulos
         return null;
     }
 
-    // Devuelve el índice ABSOLUTO de la primera pista de subtítulo de texto.
+    // Devuelve el índice ABSOLUTO de la pista de subtítulo de texto preferida.
     // Se usa el índice absoluto y no "0:s:0" porque la primera pista de
     // subtítulo puede ser de imagen (Oldboy tiene dos subrip y una PGS; Fearless
     // solo PGS) y entonces la conversión fallaría.
+    //
+    // Entre las de texto se prefiere el ESPAÑOL. Sin esto se tomaba la primera
+    // sin mirar el idioma, y como los MKV suelen traer varias, Oldboy servía
+    // subtítulos en italiano e Ichi the Killer en inglés.
+    private static readonly string[] IdiomasPreferidos = { "spa", "es", "esp", "castellano" };
+
     private async Task<int?> BuscarPistaTextoAsync(string archivo, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
             FileName = _ffprobe,
-            Arguments = "-v error -select_streams s -show_entries stream=index,codec_name " +
+            Arguments = "-v error -select_streams s " +
+                        "-show_entries stream=index,codec_name:stream_tags=language " +
                         $"-of json \"{archivo}\"",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -179,12 +215,32 @@ public sealed class Subtitulos
             using var doc = JsonDocument.Parse(salida);
             if (!doc.RootElement.TryGetProperty("streams", out var streams)) return null;
 
+            int? primeraDeTexto = null;
+
             foreach (var s in streams.EnumerateArray())
             {
                 var codec = s.TryGetProperty("codec_name", out var c) ? c.GetString() ?? "" : "";
-                if (CodecsTexto.Contains(codec) && s.TryGetProperty("index", out var i))
-                    return i.GetInt32();
+                if (!CodecsTexto.Contains(codec)) continue;
+                if (!s.TryGetProperty("index", out var i)) continue;
+
+                var indice = i.GetInt32();
+                primeraDeTexto ??= indice;
+
+                var idioma = s.TryGetProperty("tags", out var tags)
+                             && tags.TryGetProperty("language", out var l)
+                    ? (l.GetString() ?? "").ToLowerInvariant()
+                    : "";
+
+                if (IdiomasPreferidos.Contains(idioma))
+                {
+                    _log.LogInformation("Subtítulos: pista #{I} en '{Idioma}' de {Archivo}",
+                                        indice, idioma, Path.GetFileName(archivo));
+                    return indice;
+                }
             }
+
+            // Sin española: se usa la primera de texto, que es mejor que nada.
+            return primeraDeTexto;
         }
         catch (Exception ex)
         {
@@ -232,6 +288,17 @@ public sealed class Subtitulos
     {
         var temporal = destino + ".tmp";
 
+        // El directorio se recrea AQUÍ, no solo en el constructor.
+        //
+        // Vive bajo %TEMP%, y Windows Storage Sense —activo por defecto con
+        // cadencia "cuando falta espacio en disco"— lo borra sin avisar. Cuando
+        // eso pasaba, el servidor seguía corriendo con la ruta apuntando a un
+        // directorio inexistente y TODAS las conversiones fallaban en silencio:
+        // ninguna película volvía a tener subtítulos hasta reiniciar el proceso.
+        // Diagnosticado el 16-ago-2026 tras un reporte de "no hay subtítulos en
+        // ninguna película" que parecía un problema de red remota y no lo era.
+        Directory.CreateDirectory(_cache);
+
         var psi = new ProcessStartInfo
         {
             FileName = _ffmpeg,
@@ -256,18 +323,29 @@ public sealed class Subtitulos
             if (proc.ExitCode == 0 && File.Exists(temporal) && new FileInfo(temporal).Length > 0)
             {
                 // El código de salida NO alcanza como prueba de éxito: ffmpeg
-                // puede terminar en 0 habiendo descartado cues en silencio. Se
-                // comprueba que salieran aproximadamente los mismos que entraron.
-                if (cuesEsperados > 0)
+                // puede terminar en 0 habiendo descartado cues en silencio.
+                var salieron = ContarCues(temporal);
+
+                // Un .vtt SIN NINGÚN cue es solo la cabecera "WEBVTT" (7 bytes) y
+                // no sirve para nada, pero pasaba el filtro de "Length > 0" y se
+                // cacheaba como bueno: el reproductor mostraba la pista activada
+                // y no aparecía ni una línea. Le pasaba a Oldboy. Esta comprobación
+                // se hace SIEMPRE, también al extraer pistas incrustadas, que era
+                // justo el camino que no la tenía (llegaba con cuesEsperados = 0).
+                if (salieron == 0)
                 {
-                    var salieron = ContarCues(temporal);
-                    if (salieron < cuesEsperados * 0.9)
-                    {
-                        _log.LogWarning(
-                            "Subtítulos: se perdieron cues en la conversión ({Salieron} de {Esperados}); se descarta",
-                            salieron, cuesEsperados);
-                        return null;
-                    }
+                    _log.LogWarning("Subtítulos: la conversión salió vacía (0 cues); se descarta");
+                    return null;
+                }
+
+                // Con origen conocido, además se comprueba que salieran
+                // aproximadamente los mismos que entraron.
+                if (cuesEsperados > 0 && salieron < cuesEsperados * 0.9)
+                {
+                    _log.LogWarning(
+                        "Subtítulos: se perdieron cues en la conversión ({Salieron} de {Esperados}); se descarta",
+                        salieron, cuesEsperados);
+                    return null;
                 }
 
                 File.Move(temporal, destino, overwrite: true);

@@ -8,9 +8,12 @@ JS vanilla en `wwwroot/`) servido por el mismo backend. Tercer repo del
 ecosistema: MyCinema (curador) ⇄ SQLite ⇄ **MyCinemaServer** (proyeccionista),
 igual que MyCinema ⇄ scene_bank JSON ⇄ CineReel (director/montajista).
 
-Documento clave: **`SCHEMA_DB.md`** — contrato de datos con el SQLite de
-MyCinema. Leerlo antes de tocar cualquier consulta. Cualquier cambio de esas
-tablas en MyCinema sube la versión del contrato y se refleja allí.
+Documentos clave:
+- **`SCHEMA_DB.md`** — contrato de datos con el SQLite de MyCinema. Leerlo antes
+  de tocar cualquier consulta. Cualquier cambio de esas tablas en MyCinema sube
+  la versión del contrato y se refleja allí.
+- **`SUBTITULOS.md`** — cómo funciona el pipeline de subtítulos y los cuatro
+  bugs encontrados el 16-ago-2026. Leerlo antes de tocar `Streaming/Subtitulos.cs`.
 
 ## Estado actual
 - Fase 1 completada (jul-2026): API mínima + streaming (MP4 directo con range
@@ -20,6 +23,46 @@ tablas en MyCinema sube la versión del contrato y se refleja allí.
 - Pendiente conocido: transcodificación real para códecs incompatibles
   (HEVC/DTS/AVI) — ver TODO en README. Fase 2: Tailscale (documentado, no
   implementado). Internet público: fuera de alcance, siempre.
+- **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
+  De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
+  `.srt` externo y no tienen arreglo por código.
+
+## Entorno: la red corrompe TLS (¡importante!)
+Esta máquina sufre **corrupción de datos en TLS**. Aparece con distintos nombres
+según la herramienta, pero es el mismo fenómeno:
+
+| Herramienta | Error |
+|---|---|
+| rclone | `local error: tls: bad record MAC` |
+| curl/schannel | `SEC_E_DECRYPT_FAILURE (0x80090330)` |
+| .NET / PowerShell | `IOException: error del dispositivo de E/S` |
+
+Consecuencias medidas el 16-ago-2026:
+- Las descargas grandes se cortan cada 30-100 MB.
+- Leer archivos grandes **a través del montaje `X:`** falla a media lectura.
+  Descomprimir un zip de 1,8 GB desde `X:` murió a los 418 MB; copiarlo con
+  `Copy-Item` también.
+- Una extracción de subtítulos incrustados puede salir **vacía** por una lectura
+  corrupta, sin error visible (por eso ahora se validan los cues).
+
+**Regla práctica**: para archivos grandes, nunca el montaje — usar `rclone copy`,
+que trae reintentos de bajo nivel y sí completa (`--retries 30
+--low-level-retries 30`). El montaje `X:` sirve para streaming (lectura
+secuencial), no para transferencias.
+
+## Runbook: agregar una película que llega en .zip
+Descomprimir directamente sobre `X:` **no funciona** (ver arriba). El
+procedimiento que sí:
+```powershell
+# 1. bajar el zip con rclone copy, NO por el montaje
+rclone copy "mydrive:Peliculas/NOMBRE.zip" "C:\_tmp\" --retries 30 --low-level-retries 30 --stats 60s --stats-one-line
+# 2. descomprimir en LOCAL (el acceso aleatorio no cuesta nada aquí)
+Expand-Archive "C:\_tmp\NOMBRE.zip" -DestinationPath "C:\_tmp\"
+# 3. subir el resultado con rclone copy y verificar el tamaño
+rclone copy "C:\_tmp\PELICULA.mp4" "mydrive:Peliculas/" --retries 30 --low-level-retries 30
+```
+Dejar el `.srt` con el **mismo nombre base** que el video, en la misma carpeta:
+es la ruta de subtítulos barata y la única que nunca falla.
 
 ## Arquitectura (una autoridad por decisión)
 - `Data/BibliotecaDb.cs` — ÚNICO punto de acceso al SQLite. SELECT explícitos
