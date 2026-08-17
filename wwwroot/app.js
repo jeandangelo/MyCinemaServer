@@ -21,6 +21,7 @@ function mostrar(nombre) {
 const video = $("video");
 let peliActual = null;   // película en reproducción
 let baseOffset = 0;      // en remux, el stream arranca en ?t= y currentTime parte de 0
+let posicionSegura = 0;  // último segundo confirmado dentro del reproductor
 let timerProgreso = null;
 
 // Segundo real dentro de la película (currentTime + offset del remux).
@@ -125,19 +126,20 @@ function reproducir(peli) {
     // El stream arranca EN el punto pedido (?t=), así que el tiempo del
     // reproductor es relativo: baseOffset lo corrige al reportar progreso.
     baseOffset = reanudarDesde;
+    // El stream ya arranca en el punto pedido, así que dentro del reproductor
+    // la posición correcta al cargar es 0.
+    posicionSegura = 0;
     video.src = `/api/hls/${peli.tmdbId}/playlist.m3u8?t=${reanudarDesde}`;
     if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
     else avisar("Preparando el stream, puede tardar unos segundos…", 5000);
   } else {
     baseOffset = 0;
+    // Aquí el archivo se sirve entero, así que hay que saltar al punto guardado.
+    // No se hace con un listener propio: de eso se encarga el manejador global
+    // de "loadedmetadata", que además cubre las recargas (ver más abajo).
+    posicionSegura = reanudarDesde;
     video.src = `/api/stream/${peli.tmdbId}`;
-    if (reanudarDesde > 0) {
-      const alCargar = () => {
-        video.currentTime = reanudarDesde;
-        avisar(`Reanudando en ${formatear(reanudarDesde)}`);
-      };
-      video.addEventListener("loadedmetadata", alCargar, { once: true });
-    }
+    if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
   }
 
   video.play().catch(() => { /* el gesto del usuario ya cuenta como interacción */ });
@@ -240,6 +242,31 @@ async function cerrarPlayer(opciones = {}) {
 }
 
 $("btn-cerrar").onclick = () => cerrarPlayer();
+// ── Recuperación de posición tras una recarga del recurso ──────────────────
+//
+// Cuando la red se corta a mitad de película, el navegador puede REEMPEZAR el
+// recurso desde cero: vuelve a disparar "loadedmetadata" y currentTime queda en
+// 0. Antes la reanudación se registraba con { once: true }, así que se aplicaba
+// solo en la primera carga; en la segunda ya no existía el manejador y la
+// película empezaba de nuevo, obligando a buscar el punto a mano.
+//
+// Ahora la posición se recuerda mientras avanza y se restaura en CADA carga.
+// Un mismo manejador sirve para las dos cosas —reanudar al abrir y recuperar
+// tras un corte— porque son el mismo problema: el reproductor está en 0 y
+// debería estar en otro sitio.
+
+video.addEventListener("timeupdate", () => {
+  // Durante un salto currentTime es transitorio; y tras una recarga vale 0,
+  // que no debe pisar la posición buena.
+  if (!video.seeking && video.currentTime > 0) posicionSegura = video.currentTime;
+});
+
+video.addEventListener("loadedmetadata", () => {
+  if (posicionSegura > 5 && video.currentTime < 1) {
+    video.currentTime = posicionSegura;
+  }
+});
+
 video.addEventListener("pause", () => { if (peliActual && !video.ended) reportarProgreso(); });
 video.addEventListener("ended", () => cerrarPlayer({ watched: true }));
 // El <video> SÍ sabe por qué falló: hay que preguntárselo en vez de suponer.
