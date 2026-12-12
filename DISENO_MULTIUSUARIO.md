@@ -187,7 +187,9 @@ queda acotado a permisos de lectura en vez de una reestructuración. Si el proye
 presenta como Proyecto de Ingeniería, la Opción 1 es más defendible académicamente
 —es el modelo correcto— así que la decisión depende de si prima el resultado o el rigor.
 
-**Esta decisión está pendiente.**
+**DECIDIDO (12-dic-2026): Opción 2.** Implementada junto con C. Además se
+agregó registro abierto: cualquiera que llegue por el tailnet puede crearse una
+cuenta de invitado (Tailscale ya filtra quién llega).
 
 ### E — Compatibilidad
 

@@ -23,6 +23,16 @@ Documentos clave:
 - Pendiente conocido: transcodificación real para códecs incompatibles
   (HEVC/DTS/AVI) — ver TODO en README. Fase 2: Tailscale (documentado, no
   implementado). Internet público: fuera de alcance, siempre.
+- **12-dic-2026 — Cuentas (problema C + D, opción 2 de DISENO_MULTIUSUARIO.md)**:
+  login y registro reales. Base propia `MyCinemaServer.db` (`Data/ServidorDb.cs`:
+  Usuario, Sesion, Progreso). Admin = perfil de MyCinema (contraseña verificada
+  contra UserProfile, contrato v3); invitado = cuenta creada desde la web, con
+  progreso propio que NO toca LocalMovie. Sesión en cookie HttpOnly +
+  SameSite=Strict, token guardado como SHA-256, revocable; 10 intentos/min por
+  IP en login/registro. Todo `/api/*` exige sesión salvo `/api/auth/*`
+  (`Auth/Autenticacion.cs`). `/api/profiles` se eliminó (exponía los nombres).
+  Limitación conocida: la sesión HLS es por película, no por usuario; dos
+  personas viendo la MISMA película transcodificada a la vez se pisan.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.
@@ -102,6 +112,10 @@ Cuando se haga, ojo con esto:
 - `wwwroot/` — cliente. Sin frameworks. `[hidden]{display:none!important}` es
   intencional: los `display:flex` de las pantallas pisan la regla del
   user-agent.
+- `Data/ServidorDb.cs` — ÚNICO acceso a la base propia del servidor (cuentas,
+  sesiones, progreso de invitados). Esquema propio, fuera del contrato.
+- `Auth/` — `Contrasenas` (PBKDF2, mismos parámetros que la app WPF) y
+  `Autenticacion` (middleware de sesión, endpoints /api/auth, rate limit).
 - `appsettings.json` — TODA ruta/puerto (DbPath, PeliculasRoot, FfmpegPath,
   urls). NUNCA hardcodear.
 
@@ -109,7 +123,10 @@ Cuando se haga, ojo con esto:
 1. **Frontera de escritura**: el servidor escribe SOLO
    `LocalMovie.ProgressSeconds` e `IsWatched` (POST /api/progress). Todo lo
    demás es lectura. Ampliarla = subir versión del contrato en SCHEMA_DB.md.
-2. `PasswordHash`/`PasswordSalt` jamás se leen ni viajan por la API.
+2. `PasswordHash`/`PasswordSalt` se leen SOLO en `VerificarPerfilAsync`
+   (contrato v3) y jamás viajan por la API.
+6. Un invitado nunca escribe en la base de MyCinema: su progreso va a
+   `MyCinemaServer.db`. Tampoco ve las notas ni la lista del dueño.
 3. Acceso a la unidad rclone SIEMPRE con timeout y 503 claro; nunca un request
    colgado (a VLC en la app WPF le pasaba; aquí no se repite).
 4. Remux sin recompresión (`-c copy`). Transcodificar es decisión aparte y

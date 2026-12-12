@@ -1,6 +1,17 @@
 # SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
 
-**Versión del contrato: 2** (ago-2026).
+**Versión del contrato: 3** (dic-2026).
+
+> **Cambios de v2 → v3:**
+> - `UserProfile.PasswordHash` / `PasswordSalt` pasan a **leerse**, solo en
+>   `BibliotecaDb.VerificarPerfilAsync`, para verificar el login del dueño con
+>   el mismo PBKDF2 que `Core/PasswordHasher.cs`. La comparación ocurre dentro
+>   del método: los hashes **nunca** salen de él ni viajan por la API.
+> - La frontera de escritura **no cambia**. Las cuentas, sesiones y el progreso
+>   de los invitados viven en la base propia del servidor (`MyCinemaServer.db`),
+>   que no es parte de este contrato.
+> - Los nombres de `UserProfile` quedan reservados: el registro web no permite
+>   crear un invitado con el mismo nombre (sin distinguir mayúsculas).
 
 > **Cambios de v1 → v2:**
 > - Nueva columna `LocalMovie.LastPlayedAt` (bigint, ticks .NET, nullable). La
@@ -64,13 +75,15 @@ Columnas que existen pero el servidor NO consume: `Id` (PK interna), `Genre`,
 
 | Columna    | Tipo SQLite | Uso                                        |
 |------------|-------------|--------------------------------------------|
-| Id         | integer     | Selector de perfil                          |
-| Username   | varchar     | Selector de perfil                          |
-| AvatarPath | varchar     | Avatar (ruta local; puede ser NULL)         |
+| Id           | integer     | Vincula la cuenta admin del servidor (Usuario.PerfilId) |
+| Username     | varchar     | Login del dueño (COLLATE NOCASE)            |
+| AvatarPath   | varchar     | Avatar (ruta local; puede ser NULL)         |
+| PasswordHash | varchar     | **Solo** en `VerificarPerfilAsync` (v3)     |
+| PasswordSalt | varchar     | **Solo** en `VerificarPerfilAsync` (v3)     |
 
-**`PasswordHash` y `PasswordSalt` JAMÁS se leen ni viajan por la API.** El
-selector de perfil del cliente web es cosmético (uso personal en LAN); no es
-autenticación.
+**`PasswordHash` y `PasswordSalt` JAMÁS viajan por la API** ni salen de
+`VerificarPerfilAsync`: se comparan ahí, en tiempo fijo, y solo se devuelve el
+perfil si la contraseña coincide.
 
 Tablas ignoradas por completo: `SceneMarker` (legado), `sqlite_sequence`.
 

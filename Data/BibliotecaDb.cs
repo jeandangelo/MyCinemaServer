@@ -6,7 +6,8 @@ namespace MyCinemaServer.Data;
 // Único punto de acceso al SQLite de MyCinema, según SCHEMA_DB.md.
 // Reglas duras:
 //  - Solo se leen las columnas del contrato (SELECT explícitos, nunca *).
-//  - El servidor escribe ÚNICAMENTE ProgressSeconds/IsWatched.
+//  - El servidor escribe ÚNICAMENTE ProgressSeconds/IsWatched/LastPlayedAt.
+//  - PasswordHash/PasswordSalt solo se leen en VerificarPerfilAsync (contrato v3).
 //  - Concurrencia con la app WPF: WAL al arrancar, busy_timeout=5000 en cada
 //    conexión y reintentos ante SQLITE_BUSY/LOCKED.
 public class BibliotecaDb
@@ -179,7 +180,41 @@ public class BibliotecaDb
         return (string?)await cmd.ExecuteScalarAsync();
     });
 
-    // PasswordHash/PasswordSalt jamás se leen (SCHEMA_DB.md).
+    // Contrato v3: PasswordHash/PasswordSalt se LEEN para verificar el login del
+    // dueño, pero nunca salen de este método ni viajan por la API. La
+    // comparación se hace aquí mismo y solo se devuelve el perfil si coincide.
+    // Búsqueda sin distinguir mayúsculas, igual que el login de la app WPF
+    // no obliga a recordar si el perfil se escribió "Jean" o "jean".
+    public Task<Perfil?> VerificarPerfilAsync(string username, string contrasena)
+        => ReintentarAsync<Perfil?>(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Id, Username, AvatarPath, PasswordHash, PasswordSalt FROM UserProfile " +
+                          "WHERE Username = @u COLLATE NOCASE LIMIT 1";
+        cmd.Parameters.AddWithValue("@u", username);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) return null;
+
+        var hash = r.IsDBNull(3) ? null : r.GetString(3);
+        var salt = r.IsDBNull(4) ? null : r.GetString(4);
+        if (!Auth.Contrasenas.Verificar(contrasena, hash, salt)) return null;
+
+        return new Perfil(r.GetInt32(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2));
+    });
+
+    // Para el registro: un invitado no puede tomar el nombre de un perfil de
+    // MyCinema, o el login no sabría a cuál de los dos se refiere.
+    public Task<bool> ExistePerfilAsync(string username) => ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM UserProfile WHERE Username = @u COLLATE NOCASE LIMIT 1";
+        cmd.Parameters.AddWithValue("@u", username);
+        return await cmd.ExecuteScalarAsync() is not null;
+    });
+
+    // Solo Id/Username/AvatarPath: los hashes no salen de VerificarPerfilAsync.
     public Task<List<Perfil>> GetPerfilesAsync() => ReintentarAsync(async () =>
     {
         await using var conn = await AbrirAsync();

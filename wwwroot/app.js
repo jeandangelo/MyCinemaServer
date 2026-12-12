@@ -1,5 +1,7 @@
 // Cliente web de MyCinemaServer — JS vanilla, sin frameworks.
-// Flujo: perfil → biblioteca (con "Continuar viendo") → player.
+// Flujo: acceso (login/registro) → biblioteca (con "Continuar viendo") → player.
+// La sesión es una cookie HttpOnly que pone el servidor: este código nunca ve
+// el token, solo pregunta /api/auth/me para saber si hay sesión.
 // El progreso se reporta cada 30 s (mismo intervalo que el autoguardado del
 // player WPF), al pausar y al cerrar; al terminar se marca como vista.
 
@@ -8,7 +10,7 @@
 const $ = (id) => document.getElementById(id);
 
 const pantallas = {
-  perfiles: $("pantalla-perfiles"),
+  acceso: $("pantalla-acceso"),
   biblioteca: $("pantalla-biblioteca"),
   player: $("pantalla-player"),
 };
@@ -27,33 +29,87 @@ let timerProgreso = null;
 // Segundo real dentro de la película (currentTime + offset del remux).
 const segundoActual = () => baseOffset + (video.currentTime || 0);
 
-// ── Perfiles ──
-async function cargarPerfiles() {
-  const perfiles = await (await fetch("/api/profiles")).json();
-  const cont = $("lista-perfiles");
-  cont.innerHTML = "";
-
-  for (const p of perfiles) {
-    const btn = document.createElement("button");
-    btn.className = "perfil";
-    const inicial = (p.username || "?").charAt(0).toUpperCase();
-    btn.innerHTML = `<span class="avatar">${inicial}</span><span>${p.username ?? "Perfil"}</span>`;
-    btn.onclick = () => {
-      localStorage.setItem("perfil", p.username ?? "");
-      $("perfil-activo").textContent = p.username ?? "";
-      mostrar("biblioteca");
-      cargarBiblioteca();
-    };
-    cont.appendChild(btn);
+// ── Sesión ──
+// Todas las llamadas a la API pasan por aquí: si el servidor responde 401 (la
+// sesión expiró o se cerró en otro lado) se vuelve al login en vez de dejar
+// la pantalla a medias.
+async function api(url, opciones) {
+  const r = await fetch(url, opciones);
+  if (r.status === 401) {
+    mostrarAcceso();
+    throw new Error("sin sesión");
   }
+  return r;
+}
 
-  // Si ya eligió perfil antes, directo a la biblioteca.
-  const guardado = localStorage.getItem("perfil");
-  if (guardado !== null && perfiles.some((p) => (p.username ?? "") === guardado)) {
-    $("perfil-activo").textContent = guardado;
-    mostrar("biblioteca");
-    cargarBiblioteca();
+let modoRegistro = false;
+
+function ponerModo(registro) {
+  modoRegistro = registro;
+  $("titulo-acceso").textContent = registro ? "Crear cuenta" : "Iniciar sesión";
+  $("btn-acceso").textContent = registro ? "Crear cuenta" : "Entrar";
+  $("texto-cambiar").textContent = registro ? "¿Ya tienes cuenta?" : "¿No tienes cuenta?";
+  $("btn-cambiar-modo").textContent = registro ? "Inicia sesión" : "Crear una";
+  // Le dice al gestor de contraseñas si debe sugerir una nueva o rellenar la guardada.
+  $("campo-clave").autocomplete = registro ? "new-password" : "current-password";
+  $("error-acceso").hidden = true;
+}
+
+function mostrarAcceso() {
+  if (peliActual) cerrarPlayer();
+  ponerModo(false);
+  mostrar("acceso");
+}
+
+function entrar(usuario) {
+  $("perfil-activo").textContent = usuario.username;
+  mostrar("biblioteca");
+  cargarBiblioteca();
+}
+
+$("btn-cambiar-modo").onclick = () => ponerModo(!modoRegistro);
+
+$("form-acceso").onsubmit = async (e) => {
+  e.preventDefault();
+  const boton = $("btn-acceso");
+  const error = $("error-acceso");
+  boton.disabled = true;
+  error.hidden = true;
+  try {
+    const r = await fetch(modoRegistro ? "/api/auth/register" : "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("campo-usuario").value, password: $("campo-clave").value }),
+    });
+    if (r.ok) {
+      $("campo-clave").value = "";
+      entrar(await r.json());
+      return;
+    }
+    const cuerpo = await r.json().catch(() => ({}));
+    error.textContent = r.status === 429
+      ? "Demasiados intentos. Espera un minuto y vuelve a probar."
+      : cuerpo.error || "No se pudo entrar. Intenta de nuevo.";
+    error.hidden = false;
+  } catch {
+    error.textContent = "No hay conexión con el servidor.";
+    error.hidden = false;
+  } finally {
+    boton.disabled = false;
   }
+};
+
+$("btn-salir").onclick = async () => {
+  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  mostrarAcceso();
+};
+
+async function iniciar() {
+  try {
+    const r = await fetch("/api/auth/me");
+    if (r.ok) return entrar(await r.json());
+  } catch { /* sin servidor: se muestra el login y el error saldrá al intentar */ }
+  mostrarAcceso();
 }
 
 // ── Biblioteca ──
@@ -83,8 +139,8 @@ function crearCard(peli, mostrarProgreso) {
 
 async function cargarBiblioteca() {
   const [todas, continuar] = await Promise.all([
-    (await fetch("/api/movies")).json(),
-    (await fetch("/api/continue-watching")).json(),
+    (await api("/api/movies")).json(),
+    (await api("/api/continue-watching")).json(),
   ]);
 
   const fila = $("fila-continuar");
@@ -195,7 +251,7 @@ async function reportarProgreso(opciones = {}) {
       navigator.sendBeacon("/api/progress",
         new Blob([JSON.stringify(cuerpo)], { type: "application/json" }));
     } else {
-      await fetch("/api/progress", {
+      await api("/api/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cuerpo),
@@ -320,4 +376,4 @@ window.addEventListener("pagehide", () => {
   if (peliActual && segundoActual() > 5) reportarProgreso({ beacon: true });
 });
 
-cargarPerfiles();
+iniciar();

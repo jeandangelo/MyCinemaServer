@@ -26,26 +26,33 @@ body {
   background: var(--acento); border-radius: 50%; margin-left: 4px;
 }
 
-/* ── Perfiles ── */
-#pantalla-perfiles {
+/* ── Acceso (login / registro) ── */
+#pantalla-acceso {
   min-height: 100vh; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 28px; padding: 24px;
 }
-#pantalla-perfiles h1 { font-size: 26px; font-weight: 400; }
-.perfiles { display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; }
-.perfil {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  background: none; border: none; color: var(--texto-suave);
-  font-size: 16px; cursor: pointer;
+.form-acceso {
+  width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px;
 }
-.perfil .avatar {
-  width: 96px; height: 96px; border-radius: 8px;
-  background: var(--tarjeta); border: 2px solid transparent;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 42px; font-weight: 700; color: var(--texto);
+.form-acceso h1 { font-size: 24px; font-weight: 600; margin-bottom: 6px; }
+.form-acceso input {
+  background: var(--tarjeta); border: 1px solid #333; border-radius: 6px;
+  color: var(--texto); font-size: 16px; padding: 13px 14px; outline: none;
 }
-.perfil:hover .avatar, .perfil:focus .avatar { border-color: var(--texto); }
-.perfil:hover, .perfil:focus { color: var(--texto); }
+.form-acceso input:focus { border-color: var(--texto-suave); }
+.btn-principal {
+  background: var(--acento); color: #fff; border: none; border-radius: 6px;
+  font-size: 16px; font-weight: 600; padding: 13px; cursor: pointer; margin-top: 6px;
+}
+.btn-principal:disabled { opacity: .6; cursor: default; }
+.error-acceso { color: #ff6b6b; font-size: 14px; }
+.cambiar-modo { color: var(--texto-suave); font-size: 14px; text-align: center; margin-top: 8px; }
+.enlace {
+  background: none; border: none; color: var(--texto); font-size: 14px;
+  cursor: pointer; text-decoration: underline; padding: 0 2px;
+}
+.sesion { display: flex; gap: 14px; align-items: center; }
+.sesion .enlace { color: var(--texto-suave); }
 
 /* ── Biblioteca ── */
 #pantalla-biblioteca { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }

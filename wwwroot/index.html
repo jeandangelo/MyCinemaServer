@@ -9,18 +9,33 @@
 </head>
 <body>
 
-  <!-- Selector de perfil (cosmético: uso personal en LAN, no es auth) -->
-  <section id="pantalla-perfiles">
+  <!-- Acceso: login o registro. Es la única pantalla pública; todo lo demás
+       exige sesión (cookie HttpOnly que pone el servidor). -->
+  <section id="pantalla-acceso">
     <header class="logo">MYCINEMA<span class="punto"></span></header>
-    <h1>¿Quién está viendo?</h1>
-    <div id="lista-perfiles" class="perfiles"></div>
+    <form id="form-acceso" class="form-acceso" autocomplete="on">
+      <h1 id="titulo-acceso">Iniciar sesión</h1>
+      <input id="campo-usuario" name="username" placeholder="Usuario"
+             autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <input id="campo-clave" name="password" type="password" placeholder="Contraseña"
+             autocomplete="current-password" required>
+      <p id="error-acceso" class="error-acceso" hidden></p>
+      <button id="btn-acceso" type="submit" class="btn-principal">Entrar</button>
+      <p class="cambiar-modo">
+        <span id="texto-cambiar">¿No tienes cuenta?</span>
+        <button id="btn-cambiar-modo" type="button" class="enlace">Crear una</button>
+      </p>
+    </form>
   </section>
 
   <!-- Biblioteca -->
   <section id="pantalla-biblioteca" hidden>
     <header class="barra">
       <span class="logo">MYCINEMA<span class="punto"></span></span>
-      <span id="perfil-activo" class="perfil-activo"></span>
+      <span class="sesion">
+        <span id="perfil-activo" class="perfil-activo"></span>
+        <button id="btn-salir" class="enlace">Salir</button>
+      </span>
     </header>
 
     <div id="seccion-continuar" hidden>
@@ -33,7 +48,7 @@
 
     <p id="vacio" class="vacio" hidden>
       No hay películas con archivo vinculado todavía.<br>
-      Vincula archivos desde la app MyCinema en la PC.
+      Pronto se podrán agregar desde aquí.
     </p>
   </section>
 

@@ -55,17 +55,30 @@ Cuando haga falta ver la biblioteca fuera de casa: **Tailscale** en la PC y en
 el celular crea una red privada punto a punto sin abrir puertos al exterior; el
 servidor queda accesible en la IP 100.x.x.x de Tailscale con la misma URL.
 **Exponer este servidor a internet público queda explícitamente FUERA del
-alcance del proyecto** (no hay auth real: el selector de perfil es cosmético).
+alcance del proyecto.** Ya hay login real, pero Tailscale sigue siendo la
+primera capa: sin él nadie llega al puerto.
+
+## Cuentas
+
+- **Dueño (admin):** entra con su perfil de MyCinema y la misma contraseña de
+  la app de escritorio. Su progreso es el de la app WPF (se sincroniza).
+- **Invitados:** crean su cuenta desde la pantalla de login ("Crear una"). Ven
+  toda la biblioteca, con su propio "continuar viendo" y sus vistas.
 
 ## API
 
+Todo `/api/*` exige sesión (cookie `mc_sesion`, HttpOnly) salvo `/api/auth/*`.
+
 ```
-GET  /api/movies              biblioteca (metadata TMDB ya cacheada por MyCinema)
+POST /api/auth/register       { username, password } → crea invitado e inicia sesión
+POST /api/auth/login          { username, password } (máx. 10 intentos/min por IP)
+POST /api/auth/logout
+GET  /api/auth/me             usuario de la sesión, o 401
+GET  /api/movies              biblioteca, con el estado personal de quien pregunta
 GET  /api/movies/{tmdbId}     detalle
-GET  /api/continue-watching   con progreso y sin terminar
+GET  /api/continue-watching   con progreso y sin terminar (por usuario)
 GET  /api/stream/{tmdbId}     video (MP4 directo con ranges; MKV remux, ?t=segundos)
-POST /api/progress            { tmdbId, seconds, watched? }
-GET  /api/profiles            perfiles (jamás viajan hashes de contraseña)
+POST /api/progress            { tmdbId, seconds, watched? } (por usuario)
 ```
 
 Errores señalizados: `404` sin archivo vinculado; `503` si el montaje rclone no

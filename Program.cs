@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using MyCinemaServer.Auth;
 using MyCinemaServer.Data;
 using MyCinemaServer.Streaming;
 
@@ -10,10 +11,13 @@ using MyCinemaServer.Streaming;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<BibliotecaDb>();
+builder.Services.AddSingleton<ServidorDb>();
+builder.Services.AddLimiteLogin();
 
 var app = builder.Build();
 var config = app.Configuration;
 var db = app.Services.GetRequiredService<BibliotecaDb>();
+var servidorDb = app.Services.GetRequiredService<ServidorDb>();
 
 // Sin la DB no hay nada que servir: error claro al arrancar, no al primer request.
 if (!File.Exists(db.DbPath))
@@ -32,6 +36,10 @@ app.Logger.LogInformation("SQLite en WAL: {Ruta}", db.DbPath);
 // Contrato v2: añade LastPlayedAt si falta (aditivo; la app WPF no se entera).
 app.Logger.LogInformation("Esquema: {Resultado}", await db.AsegurarEsquemaAsync());
 
+// Base propia: cuentas, sesiones y progreso de invitados (se crea si falta).
+await servidorDb.InicializarAsync();
+app.Logger.LogInformation("Base del servidor: {Ruta}", servidorDb.DbPath);
+
 var timeoutArchivo = TimeSpan.FromSeconds(config.GetValue("MyCinema:TimeoutArchivoSegundos", 8));
 var ffmpegPath = config["MyCinema:FfmpegPath"] ?? "ffmpeg";
 var ffprobePath = config["MyCinema:FfprobePath"] ?? "ffprobe";
@@ -46,24 +54,69 @@ var subs = new Subtitulos(ffmpegPath, ffprobePath, app.Logger);
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+// Identidad: después de los estáticos (la pantalla de login es pública) y
+// antes de la API (todo /api exige sesión, salvo /api/auth).
+app.UseRateLimiter();
+app.UseSesiones();
+app.MapAuth();
+
 // ── API mínima ───────────────────────────────────────────────────────────
 
-app.MapGet("/api/movies", async () =>
-    Results.Ok(await db.GetPeliculasAsync()));
+// La biblioteca es la misma para todos; lo que cambia es el estado personal.
+// El dueño ve el de LocalMovie (compartido con la app WPF). Un invitado ve el
+// suyo, que vive en la base del servidor, y no ve las notas ni la lista del
+// dueño: son datos personales de otra persona.
+async Task<Func<Pelicula, Pelicula>> VistaParaAsync(Usuario u)
+{
+    if (u.EsAdmin) return p => p;
+    var progreso = await servidorDb.GetProgresoAsync(u.Id);
+    return p => progreso.TryGetValue(p.TmdbId, out var g)
+        ? p with { IsWatched = g.Vista, ProgressSeconds = g.Segundos, UserRating = null, IsWatchlist = false }
+        : p with { IsWatched = false, ProgressSeconds = 0, UserRating = null, IsWatchlist = false };
+}
 
-app.MapGet("/api/movies/{tmdbId:int}", async (int tmdbId) =>
-    await db.GetPeliculaAsync(tmdbId) is { } p ? Results.Ok(p) : Results.NotFound());
+app.MapGet("/api/movies", async (HttpContext ctx) =>
+{
+    var vista = await VistaParaAsync(ctx.Usuario());
+    return Results.Ok((await db.GetPeliculasAsync()).Select(vista));
+});
 
-app.MapGet("/api/continue-watching", async () =>
-    Results.Ok(await db.GetContinuarViendoAsync()));
+app.MapGet("/api/movies/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+    await db.GetPeliculaAsync(tmdbId) is { } p
+        ? Results.Ok((await VistaParaAsync(ctx.Usuario()))(p))
+        : Results.NotFound());
 
-app.MapGet("/api/profiles", async () =>
-    Results.Ok(await db.GetPerfilesAsync()));
+app.MapGet("/api/continue-watching", async (HttpContext ctx) =>
+{
+    var u = ctx.Usuario();
+    if (u.EsAdmin) return Results.Ok(await db.GetContinuarViendoAsync());
 
-app.MapPost("/api/progress", async (ProgresoDto dto) =>
-    await db.GuardarProgresoAsync(dto.TmdbId, dto.Seconds, dto.Watched == true)
-        ? Results.Ok()
-        : Results.NotFound($"No hay película con TmdbId {dto.TmdbId}"));
+    // Mismo criterio que para el dueño: progreso pendiente (> 5 s), con
+    // archivo, lo último reproducido primero.
+    var progreso = await servidorDb.GetProgresoAsync(u.Id);
+    var vista = await VistaParaAsync(u);
+    var lista = (await db.GetPeliculasAsync())
+        .Where(p => p.TieneArchivo && progreso.TryGetValue(p.TmdbId, out var g) && g.Segundos > 5)
+        .OrderByDescending(p => progreso[p.TmdbId].ActualizadoEn)
+        .Select(vista);
+    return Results.Ok(lista);
+});
+
+// El dueño escribe en LocalMovie (frontera de escritura del contrato, sin
+// cambios). Un invitado escribe en su propia tabla y no toca nada de MyCinema.
+app.MapPost("/api/progress", async (ProgresoDto dto, HttpContext ctx) =>
+{
+    var u = ctx.Usuario();
+    if (u.EsAdmin)
+        return await db.GuardarProgresoAsync(dto.TmdbId, dto.Seconds, dto.Watched == true)
+            ? Results.Ok()
+            : Results.NotFound($"No hay película con TmdbId {dto.TmdbId}");
+
+    if (await db.GetPeliculaAsync(dto.TmdbId) is null)
+        return Results.NotFound($"No hay película con TmdbId {dto.TmdbId}");
+    await servidorDb.GuardarProgresoAsync(u.Id, dto.TmdbId, dto.Seconds, dto.Watched == true);
+    return Results.Ok();
+});
 
 // Streaming. `t` = segundo inicial (solo tiene efecto en remux; el MP4
 // directo hace seek con range requests del propio navegador).

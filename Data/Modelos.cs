@@ -25,3 +25,14 @@ public record Perfil(int Id, string? Username, string? AvatarPath);
 // Cuerpo de POST /api/progress. Watched=true marca vista y resetea progreso
 // (mismo comportamiento que el cierre del player WPF al superar el 90%).
 public record ProgresoDto(int TmdbId, double Seconds, bool? Watched);
+
+// Quién hizo la petición. Rol "admin" = perfil de MyCinema (el dueño: su
+// progreso vive en LocalMovie); "invitado" = cuenta creada desde la web (su
+// progreso vive en la base propia del servidor).
+public record Usuario(int Id, string Username, string Rol)
+{
+    public bool EsAdmin => Rol == ServidorDb.RolAdmin;
+}
+
+// Cuerpo de POST /api/auth/login y /api/auth/register.
+public record CredencialesDto(string? Username, string? Password);
