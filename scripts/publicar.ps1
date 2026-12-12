@@ -30,9 +30,10 @@ Start-Sleep -Seconds 10
 
 # Comprobar que quedó realmente arriba y no murió al enlazar el puerto.
 try {
-    $r = Invoke-WebRequest -Uri 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
-    $n = ($r.Content | ConvertFrom-Json).Count
-    Write-Host "OK: la API responde con $n películas." -ForegroundColor Green
+    # /api/* ahora exige sesión (401 sin login), así que se comprueba la raíz:
+    # la pantalla de login es pública y responde 200 si el servidor está arriba.
+    $r = Invoke-WebRequest -Uri 'http://localhost:5089/' -UseBasicParsing -TimeoutSec 10
+    Write-Host "OK: el servidor responde ($($r.StatusCode))." -ForegroundColor Green
 } catch {
     Write-Warning "La API no responde. Revisa logs\servidor.out.log"
 }
