@@ -125,7 +125,10 @@ try {
         Registrar "  se reemplaza por $esperado"
     }
     elseif ($vivo) {
-        $r = Invoke-WebRequest 'http://localhost:5089/api/movies' -UseBasicParsing -TimeoutSec 10
+        # La raíz y no /api: desde que hay cuentas, /api/* responde 401 sin
+        # sesión, e Invoke-WebRequest lo trata como excepción -> "no responde"
+        # -> reinicio en bucle. La pantalla de login es pública y da 200.
+        $r = Invoke-WebRequest 'http://localhost:5089/' -UseBasicParsing -TimeoutSec 10
         if ($r.StatusCode -eq 200) {
             Registrar "servidor sano; nada que hacer"
             exit 0
