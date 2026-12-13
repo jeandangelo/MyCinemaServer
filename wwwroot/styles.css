@@ -132,6 +132,38 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
   color: #ffd54f; font-size: 11px; font-weight: 700; border-radius: 3px; padding: 2px 5px;
 }
 
+/* ── Agregar ── */
+.agregar-cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.check { color: var(--texto-suave); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.lista-archivos { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.archivo {
+  background: var(--tarjeta); border-radius: 6px; padding: 12px 14px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.archivo .info { min-width: 0; }
+.archivo .nombre { font-size: 14px; word-break: break-all; }
+.archivo .detalle { color: var(--texto-suave); font-size: 12px; margin-top: 3px; }
+.archivo .vinculado { color: #81c784; }
+.archivo button { flex-shrink: 0; }
+.btn-chico {
+  background: rgba(255,255,255,.12); color: #fff; border: none; border-radius: 5px;
+  font-size: 13px; font-weight: 600; padding: 8px 12px; cursor: pointer;
+}
+.btn-chico.principal { background: var(--acento); }
+.panel-vincular {
+  position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 5;
+  display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow-y: auto;
+}
+.panel-caja { background: #181818; border-radius: 10px; padding: 18px; width: 100%; max-width: 900px; }
+.panel-titulo { display: flex; justify-content: space-between; align-items: center; }
+.panel-caja .grilla { margin-top: 14px; }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20;
+  background: #2e7d32; color: #fff; padding: 12px 18px; border-radius: 8px; font-size: 14px;
+  max-width: 90vw; box-shadow: 0 4px 20px rgba(0,0,0,.5);
+}
+.toast.error { background: #b71c1c; }
+
 /* ── Ficha ── */
 #pantalla-ficha { position: relative; min-height: 100vh; }
 .ficha-fondo {
@@ -197,3 +229,8 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
   padding: 10px 16px; border-radius: 4px; font-size: 14px;
   max-width: 90%; text-align: center;
 }
+.panel-caja .card .detalle-card {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 6px 6px;
+  background: linear-gradient(transparent, rgba(0,0,0,.9)); font-size: 11px; color: #fff; text-align: left;
+}
+.panel-caja .card .nota { display: none; } /* el año y el título ya van abajo */

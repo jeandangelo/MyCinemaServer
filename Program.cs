@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using MyCinemaServer.Auth;
+using MyCinemaServer.Biblioteca;
 using MyCinemaServer.Catalogo;
 using MyCinemaServer.Data;
 using MyCinemaServer.Streaming;
@@ -162,11 +163,89 @@ app.MapGet("/api/catalog/list/{tipo}", async (string tipo, int? page, Tmdb tmdb,
         ? await ResponderListaAsync(tmdb, await tmdb.ListaAsync(tipo, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted))
         : Results.NotFound());
 
-app.MapGet("/api/catalog/search", async (string? q, int? page, Tmdb tmdb, HttpContext ctx) =>
+app.MapGet("/api/catalog/search", async (string? q, int? page, int? year, Tmdb tmdb, HttpContext ctx) =>
 {
     q = q?.Trim();
     if (string.IsNullOrEmpty(q) || q.Length > 100) return Results.Ok(Array.Empty<ItemCatalogo>());
-    return await ResponderListaAsync(tmdb, await tmdb.BuscarAsync(q, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted));
+    return await ResponderListaAsync(tmdb, await tmdb.BuscarAsync(q, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted, year));
+});
+
+// ── Administración: agregar películas a la biblioteca (solo admin) ──────
+// Equivalente web de "vincular archivo" en MovieDetail de la app WPF: se
+// elige un video de la carpeta de películas y la película de TMDB que es.
+// Escribe en LocalMovie → contrato v4 (SCHEMA_DB.md).
+
+var peliculasRoot = Environment.ExpandEnvironmentVariables(
+    (config["MyCinema:PeliculasRoot"] ?? "X:/Peliculas").Replace('/', Path.DirectorySeparatorChar));
+var timeoutEscaneo = TimeSpan.FromSeconds(config.GetValue("MyCinema:TimeoutEscaneoSegundos", 30));
+
+var admin = app.MapGroup("/api/admin").AddEndpointFilter(async (ctx, next) =>
+    ctx.HttpContext.Usuario().EsAdmin
+        ? await next(ctx)
+        : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Solo el administrador puede hacer esto."));
+
+IResult UnidadNoResponde() => Results.Problem(
+    statusCode: (int)HttpStatusCode.ServiceUnavailable,
+    title: "La carpeta de películas no responde",
+    detail: $"No se pudo leer {peliculasRoot}. Revisa que el montaje rclone esté activo y reintenta.");
+
+// Todos los videos de la carpeta, con su vínculo actual (si tienen) y una
+// sugerencia de búsqueda sacada del nombre del archivo.
+admin.MapGet("/files", async () =>
+{
+    var archivos = await ArchivosLocales.EscanearAsync(peliculasRoot, timeoutEscaneo);
+    if (archivos is null) return UnidadNoResponde();
+
+    var vinculos = await db.GetVinculosAsync();
+    return Results.Ok(archivos.Select(a =>
+    {
+        var (texto, anio) = ArchivosLocales.Sugerencia(a.Nombre);
+        var vinculo = vinculos.TryGetValue(Path.GetFullPath(a.RutaCompleta), out var v) ? v : default;
+        return new
+        {
+            path = a.RutaRelativa,
+            name = a.Nombre,
+            bytes = a.Bytes,
+            linkedTmdbId = vinculo.TmdbId == 0 ? (int?)null : vinculo.TmdbId,
+            linkedTitle = vinculo.Title,
+            suggestion = texto,
+            suggestionYear = anio,
+        };
+    }));
+});
+
+admin.MapPost("/link", async (VincularDto dto, Tmdb tmdb, HttpContext ctx) =>
+{
+    var ruta = ArchivosLocales.Resolver(peliculasRoot, dto.Path);
+    if (ruta is null) return Results.BadRequest(new { error = "Ruta de archivo inválida." });
+    if (!await Video.AccesibleAsync(ruta, timeoutArchivo))
+        return Results.NotFound(new { error = "El archivo no existe o la unidad no responde." });
+
+    // Un archivo, una película: si ya está vinculado a OTRA, se avisa en vez
+    // de dejar dos películas apuntando al mismo video.
+    var vinculos = await db.GetVinculosAsync();
+    if (vinculos.TryGetValue(Path.GetFullPath(ruta), out var actual) && actual.TmdbId != dto.TmdbId)
+        return Results.Conflict(new { error = $"Ese archivo ya está vinculado a \"{actual.Title}\". Desvincúlalo primero." });
+
+    // La metadata sale de TMDB en el servidor, no del cliente: así lo que se
+    // guarda en la base de MyCinema es siempre dato de TMDB, no texto libre.
+    var ficha = await tmdb.FichaAsync(dto.TmdbId, ctx.RequestAborted);
+    if (ficha is null) return tmdb.Configurado ? Results.NotFound(new { error = "TMDB no encontró esa película." }) : SinTmdb();
+
+    var meta = new BibliotecaDb.MetadataPelicula(
+        ficha.Title, ficha.PosterUrl, ficha.Overview, ficha.Year,
+        ficha.Rating?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+    await db.VincularAsync(dto.TmdbId, ruta, meta);
+    app.Logger.LogInformation("{Usuario} vinculó {Archivo} → {Titulo} ({Id})",
+        ctx.Usuario().Username, dto.Path, ficha.Title, dto.TmdbId);
+    return Results.Ok(new { tmdbId = dto.TmdbId, title = ficha.Title });
+});
+
+admin.MapPost("/unlink/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+{
+    if (!await db.DesvincularAsync(tmdbId)) return Results.NotFound();
+    app.Logger.LogInformation("{Usuario} desvinculó la película {Id}", ctx.Usuario().Username, tmdbId);
+    return Results.NoContent();
 });
 
 app.MapGet("/api/catalog/movie/{tmdbId:int}", async (int tmdbId, Tmdb tmdb, HttpContext ctx) =>

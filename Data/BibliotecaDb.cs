@@ -6,7 +6,9 @@ namespace MyCinemaServer.Data;
 // Único punto de acceso al SQLite de MyCinema, según SCHEMA_DB.md.
 // Reglas duras:
 //  - Solo se leen las columnas del contrato (SELECT explícitos, nunca *).
-//  - El servidor escribe ÚNICAMENTE ProgressSeconds/IsWatched/LastPlayedAt.
+//  - El servidor escribe ProgressSeconds/IsWatched/LastPlayedAt (cualquier
+//    usuario admin) y, desde el contrato v4, vincula archivos (VincularAsync /
+//    DesvincularAsync, solo admin). Nada más.
 //  - PasswordHash/PasswordSalt solo se leen en VerificarPerfilAsync (contrato v3).
 //  - Concurrencia con la app WPF: WAL al arrancar, busy_timeout=5000 en cada
 //    conexión y reintentos ante SQLITE_BUSY/LOCKED.
@@ -248,6 +250,79 @@ public class BibliotecaDb
         cmd.Parameters.AddWithValue("@id", tmdbId);
         cmd.Parameters.AddWithValue("@ahora", DateTime.Now.Ticks);
         if (!watched) cmd.Parameters.AddWithValue("@s", Math.Max(0, seconds));
+        return await cmd.ExecuteNonQueryAsync() > 0;
+    });
+
+    // ── Vincular archivos (contrato v4, solo admin) ───────────────────────
+
+    // Ruta de archivo → película que la usa. Sin distinguir mayúsculas:
+    // Windows no las distingue y la app WPF guarda la ruta tal como la eligió
+    // el diálogo de archivos.
+    public Task<Dictionary<string, (int TmdbId, string? Title)>> GetVinculosAsync() => ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT FilePath, TmdbId, Title FROM LocalMovie WHERE FilePath IS NOT NULL AND FilePath != ''";
+        var mapa = new Dictionary<string, (int, string?)>(StringComparer.OrdinalIgnoreCase);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            mapa[Path.GetFullPath(r.GetString(0))] = (r.GetInt32(1), r.IsDBNull(2) ? null : r.GetString(2));
+        return mapa;
+    });
+
+    public record MetadataPelicula(string Title, string? ImageUrl, string? Overview, string? Year, string? Rating);
+
+    // Equivale a UpdateMovieLinkAsync + SaveMovieMetadataAsync de la app WPF,
+    // en UNA transacción: o queda la película completa, o no queda nada (nunca
+    // un stub sin título, que la biblioteca filtra y "desaparece").
+    // Si la película ya existía (vista, en la lista, con nota) se respetan
+    // esos datos: solo se actualizan archivo y metadata, igual que la app.
+    public Task<bool> VincularAsync(int tmdbId, string filePath, MetadataPelicula meta) => ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync();
+
+        await using var buscar = conn.CreateCommand();
+        buscar.Transaction = tx;
+        buscar.CommandText = "SELECT Id FROM LocalMovie WHERE TmdbId = @id LIMIT 1";
+        buscar.Parameters.AddWithValue("@id", tmdbId);
+        var existente = await buscar.ExecuteScalarAsync();
+
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = existente is null
+            ? """
+              INSERT INTO LocalMovie (TmdbId, Title, ImageUrl, Overview, Year, Rating, FilePath,
+                                      IsWatchlist, IsWatched, IsFavorite, IsDownloaded, ProgressSeconds, AddedAt)
+              VALUES (@id, @t, @img, @ov, @y, @r, @fp, 0, 0, 0, 0, 0, @ahora)
+              """
+            : """
+              UPDATE LocalMovie SET Title = @t, ImageUrl = @img, Overview = @ov, Year = @y,
+                                    Rating = @r, FilePath = @fp
+              WHERE TmdbId = @id
+              """;
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@t", meta.Title);
+        cmd.Parameters.AddWithValue("@img", (object?)meta.ImageUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@ov", (object?)meta.Overview ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@y", (object?)meta.Year ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@r", (object?)meta.Rating ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@fp", filePath);
+        cmd.Parameters.AddWithValue("@ahora", DateTime.Now.Ticks);
+        var filas = await cmd.ExecuteNonQueryAsync();
+
+        await tx.CommitAsync();
+        return filas > 0;
+    });
+
+    // Igual que "quitar archivo" en la app WPF: FilePath vacío. La película
+    // sigue existiendo con su historial; solo deja de ser reproducible.
+    public Task<bool> DesvincularAsync(int tmdbId) => ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE LocalMovie SET FilePath = '' WHERE TmdbId = @id";
+        cmd.Parameters.AddWithValue("@id", tmdbId);
         return await cmd.ExecuteNonQueryAsync() > 0;
     });
 }

@@ -1,6 +1,19 @@
 # SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
 
-**Versión del contrato: 3** (dic-2026).
+**Versión del contrato: 4** (dic-2026).
+
+> **Cambios de v3 → v4:** la frontera de escritura se amplía para que el
+> admin agregue películas desde la web (pestaña "Agregar"), igual que
+> "vincular archivo" en MovieDetail de la app WPF:
+> - `VincularAsync`: si la película (TmdbId) existe, actualiza `FilePath` +
+>   `Title`, `ImageUrl`, `Overview`, `Year`, `Rating` (no toca IsWatched,
+>   ProgressSeconds, IsWatchlist, UserRating, ReviewText). Si no existe, la
+>   inserta con esas columnas, `AddedAt` = ahora (ticks) y el resto en 0.
+>   En una transacción: nunca queda un stub sin título.
+> - `DesvincularAsync`: `FilePath = ''` (como la app WPF). No borra filas.
+> - `Rating` se escribe con punto decimal ("8.3"); la app WPF, según su
+>   cultura, puede haber guardado "8,3". Es solo texto para mostrar.
+> - Solo usuarios admin (perfiles de MyCinema); un invitado recibe 403.
 
 > **Cambios de v2 → v3:**
 > - `UserProfile.PasswordHash` / `PasswordSalt` pasan a **leerse**, solo en
@@ -89,8 +102,12 @@ Tablas ignoradas por completo: `SceneMarker` (legado), `sqlite_sequence`.
 
 ## Frontera de escritura (regla dura)
 
-El servidor escribe **únicamente** `LocalMovie.ProgressSeconds`,
-`LocalMovie.IsWatched` y `LocalMovie.LastPlayedAt`, vía `POST /api/progress`.
+El servidor escribe **únicamente**:
+- `LocalMovie.ProgressSeconds`, `IsWatched` y `LastPlayedAt`, vía
+  `POST /api/progress` (solo el admin; el progreso de invitados va a la base
+  propia del servidor).
+- Desde v4, vínculo de archivo + metadata TMDB (ver cambios v3 → v4), vía
+  `POST /api/admin/link` y `/api/admin/unlink/{tmdbId}`.
 Todo lo demás es lectura. Cualquier escritura nueva = subir la versión del
 contrato y documentarla aquí.
 

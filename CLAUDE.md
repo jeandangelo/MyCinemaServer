@@ -41,6 +41,12 @@ Documentos clave:
   `appsettings.local.example.json`) y nunca llega al navegador. Sin key, todo
   funciona salvo Explorar (503 con explicación); la ficha de una película de
   la biblioteca cae a reproducir directo.
+- **13-dic-2026 — Agregar películas desde la web (contrato v4)**: pestaña
+  "Agregar" solo para admin. `Biblioteca/ArchivosLocales.cs` escanea
+  `PeliculasRoot` con timeout y deduce título/año del nombre del archivo;
+  `/api/admin/link` resuelve la ruta relativa DENTRO de la raíz (anti path
+  traversal), toma la metadata de TMDB en el servidor y la escribe en
+  LocalMovie en una transacción. `/api/admin/*` responde 403 a invitados.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.
@@ -130,9 +136,10 @@ Cuando se haga, ojo con esto:
   urls). NUNCA hardcodear.
 
 ## Invariantes que no se negocian
-1. **Frontera de escritura**: el servidor escribe SOLO
-   `LocalMovie.ProgressSeconds` e `IsWatched` (POST /api/progress). Todo lo
-   demás es lectura. Ampliarla = subir versión del contrato en SCHEMA_DB.md.
+1. **Frontera de escritura**: el servidor escribe SOLO progreso
+   (POST /api/progress) y, desde el contrato v4, vínculos de archivo
+   (/api/admin/link|unlink, solo admin). Ampliarla = subir versión del
+   contrato en SCHEMA_DB.md.
 2. `PasswordHash`/`PasswordSalt` se leen SOLO en `VerificarPerfilAsync`
    (contrato v3) y jamás viajan por la API.
 6. Un invitado nunca escribe en la base de MyCinema: su progreso va a

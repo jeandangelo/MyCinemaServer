@@ -13,23 +13,25 @@ const pantallas = {
   acceso: $("pantalla-acceso"),
   biblioteca: $("pantalla-biblioteca"),
   explorar: $("pantalla-explorar"),
+  agregar: $("pantalla-agregar"),
   ficha: $("pantalla-ficha"),
   player: $("pantalla-player"),
 };
 
 // Pantallas "de navegación": llevan la barra con pestañas y son a donde se
 // vuelve al cerrar una ficha o el reproductor.
-const CON_BARRA = ["biblioteca", "explorar", "ficha"];
+const CON_BARRA = ["biblioteca", "explorar", "agregar", "ficha"];
+const PESTANAS = ["biblioteca", "explorar", "agregar"];
+let usuarioActual = null;
 let pantallaActual = null;
 let pantallaBase = "biblioteca"; // última pestaña (biblioteca o explorar)
 
 function mostrar(nombre) {
   for (const [n, el] of Object.entries(pantallas)) el.hidden = n !== nombre;
   $("barra-app").hidden = !CON_BARRA.includes(nombre);
-  if (nombre === "biblioteca" || nombre === "explorar") {
+  if (PESTANAS.includes(nombre)) {
     pantallaBase = nombre;
-    $("tab-biblioteca").classList.toggle("activa", nombre === "biblioteca");
-    $("tab-explorar").classList.toggle("activa", nombre === "explorar");
+    for (const p of PESTANAS) $(`tab-${p}`).classList.toggle("activa", p === nombre);
   }
   pantallaActual = nombre;
   window.scrollTo(0, 0);
@@ -95,7 +97,11 @@ function mostrarAcceso() {
 }
 
 function entrar(usuario) {
+  usuarioActual = usuario;
   $("perfil-activo").textContent = usuario.username;
+  // La pestaña es solo comodidad: el servidor rechaza /api/admin/* (403) a
+  // quien no sea admin, aunque alguien la muestre a mano.
+  $("tab-agregar").hidden = !usuario.esAdmin;
   mostrar("biblioteca");
   cargarBiblioteca();
 }
@@ -333,6 +339,150 @@ async function abrirFicha(tmdbId, local = null) {
 
   mostrar("ficha");
 }
+
+// ── Agregar (solo admin) ──
+// Paso 1: lista de videos de la carpeta. Paso 2: buscar en TMDB qué película
+// es (la búsqueda parte con lo que se deduce del nombre del archivo).
+let archivos = [];
+let archivoElegido = null;
+
+function toast(texto, error = false) {
+  const t = el("div", { class: error ? "toast error" : "toast", text: texto });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+function formatearTamano(bytes) {
+  if (!bytes) return "";
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+async function cargarArchivos() {
+  const aviso = $("aviso-agregar");
+  aviso.textContent = "Leyendo la carpeta de películas…";
+  aviso.hidden = false;
+  $("lista-archivos").replaceChildren();
+  let r;
+  try { r = await api("/api/admin/files"); } catch { return; }
+  if (!r.ok) {
+    const cuerpo = await r.json().catch(() => ({}));
+    aviso.textContent = cuerpo.detail || cuerpo.title || "No se pudo leer la carpeta.";
+    return;
+  }
+  archivos = await r.json();
+  pintarArchivos();
+}
+
+function pintarArchivos() {
+  const verTodos = $("ver-vinculados").checked;
+  const visibles = archivos.filter((a) => verTodos || !a.linkedTmdbId);
+  const aviso = $("aviso-agregar");
+  const pendientes = archivos.filter((a) => !a.linkedTmdbId).length;
+  aviso.hidden = visibles.length > 0;
+  aviso.textContent = archivos.length === 0
+    ? "La carpeta de películas está vacía."
+    : "Todos los archivos ya están vinculados. Sube uno nuevo a la carpeta y aparecerá aquí.";
+
+  $("lista-archivos").replaceChildren(...visibles.map((a) => {
+    const detalle = el("p", { class: "detalle" });
+    if (a.linkedTmdbId) detalle.append(el("span", { class: "vinculado", text: `✓ ${a.linkedTitle ?? "Vinculado"}` }), " · ");
+    detalle.append(`${a.path}${a.bytes ? " · " + formatearTamano(a.bytes) : ""}`);
+
+    const acciones = el("div", {});
+    if (a.linkedTmdbId) {
+      acciones.append(el("button", { class: "btn-chico", text: "Desvincular", onclick: () => desvincular(a) }));
+    } else {
+      acciones.append(el("button", { class: "btn-chico principal", text: "Vincular", onclick: () => abrirVincular(a) }));
+    }
+    return el("li", { class: "archivo" },
+      el("div", { class: "info" }, el("p", { class: "nombre", text: a.name }), detalle),
+      acciones);
+  }));
+  $("tab-agregar").textContent = pendientes ? `Agregar (${pendientes})` : "Agregar";
+}
+
+$("ver-vinculados").onchange = pintarArchivos;
+
+function abrirVincular(archivo) {
+  archivoElegido = archivo;
+  $("archivo-elegido").textContent = `Archivo: ${archivo.path}`;
+  $("buscador-vincular").value = archivo.suggestion;
+  $("panel-vincular").hidden = false;
+  buscarParaVincular(archivo.suggestion, archivo.suggestionYear);
+}
+
+$("btn-cerrar-panel").onclick = () => { $("panel-vincular").hidden = true; archivoElegido = null; };
+
+let busquedaVincular = 0;
+async function buscarParaVincular(texto, anio = null) {
+  const id = ++busquedaVincular;
+  const q = texto.trim();
+  const grilla = $("resultados-vincular");
+  grilla.replaceChildren();
+  if (!q) { $("estado-vincular").textContent = ""; return; }
+  $("estado-vincular").textContent = "Buscando en TMDB…";
+  let url = `/api/catalog/search?q=${encodeURIComponent(q)}`;
+  if (anio) url += `&year=${anio}`;
+  let r;
+  try { r = await api(url); } catch { return; }
+  if (id !== busquedaVincular) return;
+  if (!r.ok) { $("estado-vincular").textContent = await avisoCatalogo(r); return; }
+  let items = await r.json();
+  // Con el año del nombre a veces no hay resultados (TMDB usa la fecha de
+  // estreno del país de origen): se reintenta sin año antes de rendirse.
+  if (items.length === 0 && anio) return buscarParaVincular(texto, null);
+  $("estado-vincular").textContent = items.length
+    ? "Toca la película correcta para vincularla." : "Sin resultados. Prueba con otro título (el original suele funcionar).";
+  grilla.replaceChildren(...items.map((item) => {
+    const card = crearCardCatalogo(item);
+    card.onclick = () => vincular(item);
+    card.append(el("span", { class: "detalle-card", text: [item.title, item.year].filter(Boolean).join(" · ") }));
+    return card;
+  }));
+}
+
+let timerVincular = null;
+$("buscador-vincular").addEventListener("input", (e) => {
+  clearTimeout(timerVincular);
+  timerVincular = setTimeout(() => buscarParaVincular(e.target.value), 350);
+});
+
+async function vincular(item) {
+  if (!archivoElegido) return;
+  $("estado-vincular").textContent = `Vinculando con "${item.title}"…`;
+  let r;
+  try {
+    r = await api("/api/admin/link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: archivoElegido.path, tmdbId: item.tmdbId }),
+    });
+  } catch { return; }
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) { $("estado-vincular").textContent = cuerpo.error || cuerpo.detail || "No se pudo vincular."; return; }
+
+  archivoElegido.linkedTmdbId = cuerpo.tmdbId;
+  archivoElegido.linkedTitle = cuerpo.title;
+  $("panel-vincular").hidden = true;
+  archivoElegido = null;
+  pintarArchivos();
+  toast(`"${cuerpo.title}" ya está en tu biblioteca.`);
+}
+
+async function desvincular(archivo) {
+  // Sin confirm(): congela la página en la PS4/TV. Desvincular no borra nada
+  // y se deshace vinculando de nuevo, así que basta con avisar después.
+  let r;
+  try { r = await api(`/api/admin/unlink/${archivo.linkedTmdbId}`, { method: "POST" }); } catch { return; }
+  if (!r.ok) return toast("No se pudo desvincular.", true);
+  toast(`"${archivo.linkedTitle}" quedó sin archivo. El archivo no se borró.`);
+  archivo.linkedTmdbId = null;
+  archivo.linkedTitle = null;
+  pintarArchivos();
+}
+
+$("tab-agregar").onclick = () => { mostrar("agregar"); cargarArchivos(); };
 
 $("btn-volver").onclick = () => {
   mostrar(pantallaBase);

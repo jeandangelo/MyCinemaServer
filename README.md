@@ -82,6 +82,9 @@ POST /api/progress            { tmdbId, seconds, watched? } (por usuario)
 GET  /api/catalog/list/{tipo} popular | now_playing | top_rated | upcoming (TMDB)
 GET  /api/catalog/search?q=   búsqueda en TMDB
 GET  /api/catalog/movie/{id}  ficha completa (reparto, tráiler, recomendaciones)
+GET  /api/admin/files         videos de PeliculasRoot + vínculo actual + sugerencia (solo admin)
+POST /api/admin/link          { path (relativa), tmdbId } → agrega a la biblioteca (solo admin)
+POST /api/admin/unlink/{id}   quita el archivo (no lo borra del disco) (solo admin)
 ```
 
 ## Catálogo TMDB (pestaña "Explorar")

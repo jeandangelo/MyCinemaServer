@@ -34,6 +34,7 @@
     <nav class="pestanas">
       <button id="tab-biblioteca" class="pestana activa">Mi biblioteca</button>
       <button id="tab-explorar" class="pestana">Explorar</button>
+      <button id="tab-agregar" class="pestana" hidden>Agregar</button>
     </nav>
     <span class="sesion">
       <span id="perfil-activo" class="perfil-activo"></span>
@@ -68,6 +69,30 @@
       <div id="grilla-resultados" class="grilla"></div>
     </div>
     <div id="filas-explorar"></div>
+  </section>
+
+  <!-- Agregar (solo admin): vincular videos de la carpeta de películas con TMDB -->
+  <section id="pantalla-agregar" class="contenido" hidden>
+    <div class="agregar-cabecera">
+      <h2>Archivos en tu carpeta de películas</h2>
+      <label class="check"><input id="ver-vinculados" type="checkbox"> Mostrar también los ya vinculados</label>
+    </div>
+    <p id="aviso-agregar" class="vacio" hidden></p>
+    <ul id="lista-archivos" class="lista-archivos"></ul>
+
+    <!-- Paso 2: elegir qué película es el archivo -->
+    <div id="panel-vincular" class="panel-vincular" hidden>
+      <div class="panel-caja">
+        <div class="panel-titulo">
+          <strong>¿Qué película es?</strong>
+          <button id="btn-cerrar-panel" class="enlace">Cancelar</button>
+        </div>
+        <p id="archivo-elegido" class="ficha-meta"></p>
+        <input id="buscador-vincular" class="buscador" type="search" autocomplete="off" spellcheck="false">
+        <p id="estado-vincular" class="ficha-meta"></p>
+        <div id="resultados-vincular" class="grilla"></div>
+      </div>
+    </div>
   </section>
 
   <!-- Ficha de una película (cualquiera, esté o no en la biblioteca) -->

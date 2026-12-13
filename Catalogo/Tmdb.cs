@@ -51,11 +51,13 @@ public sealed class Tmdb
             return r?.Results.Select(ItemDe).ToList();
         });
 
-    public Task<List<ItemCatalogo>?> BuscarAsync(string texto, int pagina, CancellationToken ct) =>
-        ConCacheAsync($"buscar:{texto.ToLowerInvariant()}:{pagina}", TimeSpan.FromMinutes(15), async () =>
+    // anio (opcional) acota la búsqueda: "Oldboy" + 2003 no confunde con el remake.
+    public Task<List<ItemCatalogo>?> BuscarAsync(string texto, int pagina, CancellationToken ct, int? anio = null) =>
+        ConCacheAsync($"buscar:{texto.ToLowerInvariant()}:{pagina}:{anio}", TimeSpan.FromMinutes(15), async () =>
         {
             var q = Uri.EscapeDataString(texto);
-            var r = await GetAsync<RespuestaPaginada>($"/search/movie?language={Idioma}&query={q}&page={pagina}&include_adult=false", ct);
+            var filtroAnio = anio is >= 1888 and <= 2100 ? $"&year={anio}" : "";
+            var r = await GetAsync<RespuestaPaginada>($"/search/movie?language={Idioma}&query={q}&page={pagina}&include_adult=false{filtroAnio}", ct);
             return r?.Results.Select(ItemDe).ToList();
         });
 

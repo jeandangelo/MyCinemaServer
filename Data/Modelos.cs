@@ -36,3 +36,6 @@ public record Usuario(int Id, string Username, string Rol)
 
 // Cuerpo de POST /api/auth/login y /api/auth/register.
 public record CredencialesDto(string? Username, string? Password);
+
+// Cuerpo de POST /api/admin/link: ruta RELATIVA a PeliculasRoot + película TMDB.
+public record VincularDto(string? Path, int TmdbId);
