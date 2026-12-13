@@ -13,32 +13,104 @@ public static partial class ArchivosLocales
 
     public record Archivo(string RutaCompleta, string RutaRelativa, string Nombre, long Bytes);
 
-    // Enumerar un montaje rclone puede colgarse igual que leerlo: siempre con
-    // timeout. null = la unidad no respondió (el cliente muestra un 503 claro).
-    public static async Task<List<Archivo>?> EscanearAsync(string raiz, TimeSpan timeout)
+    // Resultado del escaneo. Error != null => la RAÍZ no se pudo leer (el
+    // cliente lo muestra tal cual). CarpetasConError = subcarpetas que fallaron
+    // y se saltaron: el resto de la lista sigue siendo útil.
+    public record Escaneo(List<Archivo> Archivos, List<string> CarpetasConError, string? Error);
+
+    // Recorrido manual, carpeta por carpeta, en vez de un solo
+    // EnumerateFiles(AllDirectories). Motivo: sobre el montaje rclone una
+    // lectura de directorio puede fallar de forma transitoria (la corrupción
+    // TLS de esta máquina, ver CLAUDE.md, aparece como IOException) y con la
+    // enumeración recursiva UN fallo en UNA subcarpeta tiraba el escaneo
+    // entero. Aquí cada carpeta se reintenta una vez y, si sigue fallando, se
+    // salta y se informa.
+    //
+    // El timeout es global: un montaje colgado no puede colgar el request.
+    public static async Task<Escaneo> EscanearAsync(string raiz, TimeSpan timeout, ILogger log)
     {
-        try
+        var archivos = new List<Archivo>();
+        var conError = new List<string>();
+        using var cts = new CancellationTokenSource(timeout);
+
+        var trabajo = Task.Run(() =>
         {
-            return await Task.Run(() =>
+            var pendientes = new Queue<string>();
+            pendientes.Enqueue(raiz);
+            while (pendientes.Count > 0 && !cts.IsCancellationRequested)
             {
-                if (!Directory.Exists(raiz)) return null;
-                return Directory.EnumerateFiles(raiz, "*.*", SearchOption.AllDirectories)
-                    .Where(f => Extensiones.Contains(Path.GetExtension(f)))
-                    .Select(f =>
-                    {
-                        long bytes = 0;
-                        try { bytes = new FileInfo(f).Length; } catch { /* tamaño opcional */ }
-                        return new Archivo(f, Path.GetRelativePath(raiz, f),
-                                           Path.GetFileNameWithoutExtension(f), bytes);
-                    })
-                    .OrderBy(a => a.RutaRelativa, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-            }).WaitAsync(timeout);
-        }
-        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
+                var dir = pendientes.Dequeue();
+                var (entradas, motivo) = LeerDirectorio(dir, log);
+                if (entradas is null)
+                {
+                    // El motivo real va en el mensaje: "no se pudo leer" a secas
+                    // no distingue una unidad ausente de un permiso o un corte.
+                    if (dir == raiz) return $"No se pudo leer {raiz} ({motivo}). Revisa que el montaje rclone esté activo.";
+                    lock (archivos) conError.Add(Path.GetRelativePath(raiz, dir));
+                    continue;
+                }
+                foreach (var e in entradas)
+                {
+                    if (e.IsDirectory) { pendientes.Enqueue(e.Ruta); continue; }
+                    if (!Extensiones.Contains(Path.GetExtension(e.Ruta))) continue;
+                    // lock: si vence el timeout, el request lee la lista mientras
+                    // este hilo todavía puede estar agregando.
+                    lock (archivos)
+                        archivos.Add(new Archivo(e.Ruta, Path.GetRelativePath(raiz, e.Ruta),
+                                                 Path.GetFileNameWithoutExtension(e.Ruta), e.Bytes));
+                }
+            }
+            return cts.IsCancellationRequested
+                ? $"La carpeta tardó más de {timeout.TotalSeconds:0} s en responder; se muestra lo que alcanzó a leer."
+                : null;
+        });
+
+        string? error;
+        try { error = await trabajo.WaitAsync(timeout + TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { error = $"{raiz} no respondió en {timeout.TotalSeconds:0} s."; }
+
+        lock (archivos)
         {
-            return null;
+            var copia = archivos.OrderBy(a => a.RutaRelativa, StringComparer.OrdinalIgnoreCase).ToList();
+            var saltadas = conError.ToList();
+            // Si se leyó algo, el error de tiempo pasa a ser un aviso: la lista parcial sirve.
+            if (error is not null && copia.Count > 0) saltadas.Add("(tiempo agotado: lista incompleta)");
+            return new Escaneo(copia, saltadas, copia.Count == 0 ? error : null);
         }
+    }
+
+    private record Entrada(string Ruta, bool IsDirectory, long Bytes);
+
+    // null = no se pudo leer ni al segundo intento. Se usa DirectoryInfo para
+    // que tamaño y tipo vengan en la misma lectura (sin una consulta extra por
+    // archivo sobre la unidad de red).
+    private static (List<Entrada>? Entradas, string? Motivo) LeerDirectorio(string dir, ILogger log)
+    {
+        string? motivo = null;
+        for (int intento = 1; intento <= 2; intento++)
+        {
+            try
+            {
+                return (new DirectoryInfo(dir)
+                    .EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true })
+                    .Select(i => new Entrada(i.FullName, i is DirectoryInfo,
+                                             i is FileInfo f ? SafeLength(f) : 0))
+                    .ToList(), null);
+            }
+            catch (Exception e)
+            {
+                motivo = $"{e.GetType().Name}: {e.Message}";
+                log.LogWarning("No se pudo leer {Dir} (intento {I}): {Tipo}: {Msg}",
+                    dir, intento, e.GetType().Name, e.Message);
+                if (intento == 1) Thread.Sleep(500);
+            }
+        }
+        return (null, motivo);
+    }
+
+    private static long SafeLength(FileInfo f)
+    {
+        try { return f.Length; } catch { return 0; }
     }
 
     // Resuelve una ruta RELATIVA que manda el cliente a una ruta completa

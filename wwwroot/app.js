@@ -344,6 +344,7 @@ async function abrirFicha(tmdbId, local = null) {
 // Paso 1: lista de videos de la carpeta. Paso 2: buscar en TMDB qué película
 // es (la búsqueda parte con lo que se deduce del nombre del archivo).
 let archivos = [];
+let carpetasSaltadas = [];
 let archivoElegido = null;
 
 function toast(texto, error = false) {
@@ -370,7 +371,9 @@ async function cargarArchivos() {
     aviso.textContent = cuerpo.detail || cuerpo.title || "No se pudo leer la carpeta.";
     return;
   }
-  archivos = await r.json();
+  const datos = await r.json();
+  archivos = datos.files;
+  carpetasSaltadas = datos.skippedFolders || [];
   pintarArchivos();
 }
 
@@ -379,10 +382,15 @@ function pintarArchivos() {
   const visibles = archivos.filter((a) => verTodos || !a.linkedTmdbId);
   const aviso = $("aviso-agregar");
   const pendientes = archivos.filter((a) => !a.linkedTmdbId).length;
-  aviso.hidden = visibles.length > 0;
-  aviso.textContent = archivos.length === 0
-    ? "La carpeta de películas está vacía."
-    : "Todos los archivos ya están vinculados. Sube uno nuevo a la carpeta y aparecerá aquí.";
+  aviso.hidden = visibles.length > 0 && carpetasSaltadas.length === 0;
+  const textos = [];
+  if (visibles.length === 0)
+    textos.push(archivos.length === 0
+      ? "La carpeta de películas está vacía."
+      : "Todos los archivos ya están vinculados. Sube uno nuevo a la carpeta y aparecerá aquí.");
+  if (carpetasSaltadas.length)
+    textos.push(`No se pudieron leer estas carpetas (reintenta en un rato): ${carpetasSaltadas.join(", ")}`);
+  aviso.textContent = textos.join(" ");
 
   $("lista-archivos").replaceChildren(...visibles.map((a) => {
     const detalle = el("p", { class: "detalle" });

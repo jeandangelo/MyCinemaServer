@@ -184,20 +184,24 @@ var admin = app.MapGroup("/api/admin").AddEndpointFilter(async (ctx, next) =>
         ? await next(ctx)
         : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Solo el administrador puede hacer esto."));
 
-IResult UnidadNoResponde() => Results.Problem(
+IResult UnidadNoResponde(string detalle) => Results.Problem(
     statusCode: (int)HttpStatusCode.ServiceUnavailable,
     title: "La carpeta de películas no responde",
-    detail: $"No se pudo leer {peliculasRoot}. Revisa que el montaje rclone esté activo y reintenta.");
+    detail: detalle);
 
 // Todos los videos de la carpeta, con su vínculo actual (si tienen) y una
 // sugerencia de búsqueda sacada del nombre del archivo.
 admin.MapGet("/files", async () =>
 {
-    var archivos = await ArchivosLocales.EscanearAsync(peliculasRoot, timeoutEscaneo);
-    if (archivos is null) return UnidadNoResponde();
+    var escaneo = await ArchivosLocales.EscanearAsync(peliculasRoot, timeoutEscaneo, app.Logger);
+    if (escaneo.Error is not null)
+    {
+        app.Logger.LogWarning("Agregar: {Error}", escaneo.Error);
+        return UnidadNoResponde(escaneo.Error);
+    }
 
     var vinculos = await db.GetVinculosAsync();
-    return Results.Ok(archivos.Select(a =>
+    var lista = escaneo.Archivos.Select(a =>
     {
         var (texto, anio) = ArchivosLocales.Sugerencia(a.Nombre);
         var vinculo = vinculos.TryGetValue(Path.GetFullPath(a.RutaCompleta), out var v) ? v : default;
@@ -211,7 +215,8 @@ admin.MapGet("/files", async () =>
             suggestion = texto,
             suggestionYear = anio,
         };
-    }));
+    });
+    return Results.Ok(new { files = lista, skippedFolders = escaneo.CarpetasConError });
 });
 
 admin.MapPost("/link", async (VincularDto dto, Tmdb tmdb, HttpContext ctx) =>
