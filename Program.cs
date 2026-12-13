@@ -60,7 +60,14 @@ var subs = new Subtitulos(ffmpegPath, ffprobePath, app.Logger);
 
 // Cliente web estático (wwwroot: index.html + app.js + styles.css).
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// no-cache = "guárdalo, pero pregúntame antes de usarlo". El navegador
+// revalida con ETag (304 si no cambió, casi gratis) y nunca se queda con un
+// app.js viejo tras publicar. Sin esto, al publicar llegaba el index.html
+// nuevo con el app.js anterior cacheado y la página quedaba a medias.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 // Identidad: después de los estáticos (la pantalla de login es pública) y
 // antes de la API (todo /api exige sesión, salvo /api/auth).
