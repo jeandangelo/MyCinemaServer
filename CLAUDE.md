@@ -47,6 +47,12 @@ Documentos clave:
   `/api/admin/link` resuelve la ruta relativa DENTRO de la raíz (anti path
   traversal), toma la metadata de TMDB en el servidor y la escribe en
   LocalMovie en una transacción. `/api/admin/*` responde 403 a invitados.
+- **13-dic-2026 — Reseñas y pedidos (contrato v5)**: cada usuario deja nota
+  (0.5–5) y reseña en la ficha; las del dueño van a LocalMovie
+  (UserRating/ReviewText, se ven en la app WPF), las de invitados a la tabla
+  `Resena`. Todas se muestran a todos en la ficha. Los invitados piden
+  películas que no están (`Pedido`); el admin los ve en "Agregar" y se marcan
+  como cumplidos solos al vincular el archivo de esa película.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.
@@ -137,13 +143,14 @@ Cuando se haga, ojo con esto:
 
 ## Invariantes que no se negocian
 1. **Frontera de escritura**: el servidor escribe SOLO progreso
-   (POST /api/progress) y, desde el contrato v4, vínculos de archivo
-   (/api/admin/link|unlink, solo admin). Ampliarla = subir versión del
+   (POST /api/progress), vínculos de archivo (v4, /api/admin/link|unlink) y
+   la reseña del dueño (v5, /api/reviews), todo solo como admin. Ampliarla = subir versión del
    contrato en SCHEMA_DB.md.
 2. `PasswordHash`/`PasswordSalt` se leen SOLO en `VerificarPerfilAsync`
    (contrato v3) y jamás viajan por la API.
-6. Un invitado nunca escribe en la base de MyCinema: su progreso va a
-   `MyCinemaServer.db`. Tampoco ve las notas ni la lista del dueño.
+6. Un invitado nunca escribe en la base de MyCinema: su progreso, reseñas y
+   pedidos van a `MyCinemaServer.db`. No ve la lista ni el progreso del dueño;
+   sus reseñas sí (son públicas dentro de la app, en la ficha).
 3. Acceso a la unidad rclone SIEMPRE con timeout y 503 claro; nunca un request
    colgado (a VLC en la app WPF le pasaba; aquí no se repite).
 4. Remux sin recompresión (`-c copy`). Transcodificar es decisión aparte y
@@ -154,6 +161,12 @@ Cuando se haga, ojo con esto:
    imprime la URL completa, key incluida).
 7. Textos que vienen de TMDB o de usuarios se pintan con `textContent` (helper
    `el()` en app.js), nunca con innerHTML.
+
+## Trampa de Minimal API (pasó el 13-dic-2026)
+`app.MapGet(ruta, async (HttpContext ctx) => Results.Ok(...))` —lambda async
+de UNA expresión con solo `HttpContext`— encaja como `RequestDelegate` y el
+resultado se descarta: responde **200 con cuerpo vacío**, sin error. Usar
+cuerpo con llaves y `return`, o pedir otro parámetro inyectado.
 
 ## Comandos
 ```powershell

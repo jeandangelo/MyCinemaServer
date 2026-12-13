@@ -170,6 +170,122 @@ app.MapGet("/api/catalog/search", async (string? q, int? page, int? year, Tmdb t
     return await ResponderListaAsync(tmdb, await tmdb.BuscarAsync(q, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted, year));
 });
 
+// ── Reseñas ─────────────────────────────────────────────────────────────
+// Cada usuario tiene UNA reseña por película (nota y/o texto). Las del dueño
+// viven en LocalMovie (UserRating/ReviewText, el modo Letterboxd de la app
+// WPF, contrato v5); las de invitados en la base del servidor. Todas se
+// muestran a todos en la ficha: es la parte social de la app.
+
+static double? NotaValida(double? n) =>
+    n is null ? null : Math.Clamp(Math.Round(n.Value * 2) / 2, 0.5, 5);
+
+async Task<BibliotecaDb.MetadataPelicula?> MetadataDeAsync(Tmdb tmdb, int tmdbId, CancellationToken ct)
+{
+    var f = await tmdb.FichaAsync(tmdbId, ct);
+    return f is null ? null : new BibliotecaDb.MetadataPelicula(
+        f.Title, f.PosterUrl, f.Overview, f.Year,
+        f.Rating?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+}
+
+app.MapGet("/api/reviews/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+{
+    var yo = ctx.Usuario();
+    var lista = new List<object>();
+
+    var dueno = await db.GetResenaDuenoAsync(tmdbId);
+    if (dueno is { } d)
+        lista.Add(new
+        {
+            username = await servidorDb.NombreDuenoAsync() ?? "Dueño",
+            rating = d.Nota, text = d.Texto, isOwner = true, mine = yo.EsAdmin,
+        });
+
+    foreach (var r in await servidorDb.GetResenasAsync(tmdbId))
+        lista.Add(new
+        {
+            username = r.Username, rating = r.Nota, text = r.Texto,
+            isOwner = false, mine = r.UsuarioId == yo.Id,
+        });
+
+    return Results.Ok(lista);
+});
+
+app.MapPut("/api/reviews/{tmdbId:int}", async (int tmdbId, ResenaDto dto, Tmdb tmdb, HttpContext ctx) =>
+{
+    var nota = NotaValida(dto.Rating);
+    var texto = string.IsNullOrWhiteSpace(dto.Text) ? null : dto.Text.Trim();
+    if (texto is { Length: > 4000 }) return Results.BadRequest(new { error = "La reseña es muy larga (máximo 4000 caracteres)." });
+    if (nota is null && texto is null) return Results.BadRequest(new { error = "Pon una nota o escribe algo." });
+
+    var u = ctx.Usuario();
+    if (u.EsAdmin)
+    {
+        // Puede que la película no esté en LocalMovie (una de Explorar): se
+        // crea con su metadata de TMDB, sin archivo, como hace la app WPF.
+        var meta = await MetadataDeAsync(tmdb, tmdbId, ctx.RequestAborted);
+        if (meta is null) return tmdb.Configurado ? Results.NotFound() : SinTmdb();
+        await db.GuardarResenaDuenoAsync(tmdbId, nota, texto, meta);
+    }
+    else
+    {
+        await servidorDb.GuardarResenaAsync(u.Id, tmdbId, nota, texto);
+    }
+    return Results.NoContent();
+});
+
+app.MapDelete("/api/reviews/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+{
+    var u = ctx.Usuario();
+    if (u.EsAdmin) await db.BorrarResenaDuenoAsync(tmdbId);
+    else await servidorDb.BorrarResenaAsync(u.Id, tmdbId);
+    return Results.NoContent();
+});
+
+// ── Pedidos ─────────────────────────────────────────────────────────────
+// Un invitado pide una película que no está; el admin la ve en "Agregar" y,
+// al vincular su archivo, el pedido se marca como cumplido solo.
+
+static object PedidoJson(ServidorDb.PedidoGuardado p) => new
+{
+    id = p.Id, username = p.Username, tmdbId = p.TmdbId, title = p.Titulo, year = p.Anio,
+    posterUrl = p.PosterUrl, note = p.Nota, status = p.Estado,
+    createdAt = new DateTime(p.CreadoEn).ToString("yyyy-MM-dd"),
+};
+
+app.MapGet("/api/requests/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+    await servidorDb.GetMiPedidoAsync(ctx.Usuario().Id, tmdbId) is { } p
+        ? Results.Ok(PedidoJson(p))
+        : Results.NoContent());
+
+// Cuerpo con llaves y return a propósito: una lambda async de UNA expresión
+// que solo recibe HttpContext encaja como RequestDelegate, y ASP.NET descarta
+// el resultado (responde 200 vacío). Pasó aquí.
+app.MapGet("/api/requests", async (HttpContext ctx) =>
+{
+    var lista = await servidorDb.GetPedidosAsync(ctx.Usuario().Id);
+    return Results.Ok(lista.Select(PedidoJson));
+});
+
+app.MapPost("/api/requests", async (PedidoDto dto, Tmdb tmdb, HttpContext ctx) =>
+{
+    var u = ctx.Usuario();
+    if (u.EsAdmin) return Results.BadRequest(new { error = "El admin agrega la película directamente desde Agregar." });
+
+    var local = await db.GetPeliculaAsync(dto.TmdbId);
+    if (local?.TieneArchivo == true) return Results.Conflict(new { error = "Esa película ya está en la biblioteca." });
+
+    var f = await tmdb.FichaAsync(dto.TmdbId, ctx.RequestAborted);
+    if (f is null) return tmdb.Configurado ? Results.NotFound() : SinTmdb();
+
+    var nota = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+    if (nota is { Length: > 500 }) nota = nota[..500];
+    await servidorDb.CrearPedidoAsync(u.Id, dto.TmdbId, f.Title, f.Year, f.PosterUrl, nota);
+    return Results.Ok(PedidoJson((await servidorDb.GetMiPedidoAsync(u.Id, dto.TmdbId))!));
+});
+
+app.MapDelete("/api/requests/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
+    await servidorDb.CancelarPedidoAsync(ctx.Usuario().Id, tmdbId) ? Results.NoContent() : Results.NotFound());
+
 // ── Administración: agregar películas a la biblioteca (solo admin) ──────
 // Equivalente web de "vincular archivo" en MovieDetail de la app WPF: se
 // elige un video de la carpeta de películas y la película de TMDB que es.
@@ -241,10 +357,21 @@ admin.MapPost("/link", async (VincularDto dto, Tmdb tmdb, HttpContext ctx) =>
         ficha.Title, ficha.PosterUrl, ficha.Overview, ficha.Year,
         ficha.Rating?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
     await db.VincularAsync(dto.TmdbId, ruta, meta);
+    var cumplidos = await servidorDb.CumplirPedidosAsync(dto.TmdbId);
+    if (cumplidos > 0)
+        app.Logger.LogInformation("Pedidos cumplidos al vincular {Id}: {N}", dto.TmdbId, cumplidos);
     app.Logger.LogInformation("{Usuario} vinculó {Archivo} → {Titulo} ({Id})",
         ctx.Usuario().Username, dto.Path, ficha.Title, dto.TmdbId);
     return Results.Ok(new { tmdbId = dto.TmdbId, title = ficha.Title });
 });
+
+// Pedidos de todos los invitados: pendientes primero, y los resueltos del
+// último mes para tener contexto.
+admin.MapGet("/requests", async () =>
+    Results.Ok((await servidorDb.GetPedidosAsync()).Select(PedidoJson)));
+
+admin.MapPost("/requests/{id:int}/reject", async (int id) =>
+    await servidorDb.RechazarPedidoAsync(id) ? Results.NoContent() : Results.NotFound());
 
 admin.MapPost("/unlink/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
 {

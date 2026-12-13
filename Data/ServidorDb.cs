@@ -80,6 +80,34 @@ public class ServidorDb
                 ActualizadoEn INTEGER NOT NULL,
                 PRIMARY KEY (UsuarioId, TmdbId)
             );
+
+            -- Reseñas de los INVITADOS (las del dueño van a LocalMovie, igual
+            -- que en el modo Letterboxd de la app WPF). Nota 0.5–5 o NULL.
+            CREATE TABLE IF NOT EXISTS Resena (
+                UsuarioId     INTEGER NOT NULL REFERENCES Usuario(Id) ON DELETE CASCADE,
+                TmdbId        INTEGER NOT NULL,
+                Nota          REAL CHECK (Nota IS NULL OR (Nota >= 0.5 AND Nota <= 5)),
+                Texto         TEXT,
+                ActualizadaEn INTEGER NOT NULL,
+                PRIMARY KEY (UsuarioId, TmdbId)
+            );
+
+            -- Pedidos: "quiero ver esta película". Título y póster se copian de
+            -- TMDB al pedir para que la lista del admin no dependa de TMDB.
+            CREATE TABLE IF NOT EXISTS Pedido (
+                Id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                UsuarioId     INTEGER NOT NULL REFERENCES Usuario(Id) ON DELETE CASCADE,
+                TmdbId        INTEGER NOT NULL,
+                Titulo        TEXT NOT NULL,
+                Anio          TEXT,
+                PosterUrl     TEXT,
+                Nota          TEXT,
+                Estado        TEXT NOT NULL DEFAULT 'pendiente'
+                              CHECK (Estado IN ('pendiente','agregada','rechazada')),
+                CreadoEn      INTEGER NOT NULL,
+                ResueltoEn    INTEGER,
+                UNIQUE (UsuarioId, TmdbId)
+            );
             """);
     }
 
@@ -233,5 +261,162 @@ public class ServidorDb
         cmd.Parameters.AddWithValue("@t", DateTime.Now.Ticks);
         if (!vista) cmd.Parameters.AddWithValue("@s", Math.Max(0, segundos));
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    // ── Reseñas de invitados ─────────────────────────────────────────────
+
+    public record ResenaGuardada(int UsuarioId, string Username, int TmdbId, double? Nota, string? Texto, long ActualizadaEn);
+
+    public async Task<List<ResenaGuardada>> GetResenasAsync(int tmdbId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT r.UsuarioId, u.Username, r.TmdbId, r.Nota, r.Texto, r.ActualizadaEn
+            FROM Resena r JOIN Usuario u ON u.Id = r.UsuarioId
+            WHERE r.TmdbId = @id ORDER BY r.ActualizadaEn DESC
+            """;
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        var lista = new List<ResenaGuardada>();
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            lista.Add(new ResenaGuardada(r.GetInt32(0), r.GetString(1), r.GetInt32(2),
+                r.IsDBNull(3) ? null : r.GetDouble(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5)));
+        return lista;
+    }
+
+    public async Task GuardarResenaAsync(int usuarioId, int tmdbId, double? nota, string? texto)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO Resena (UsuarioId, TmdbId, Nota, Texto, ActualizadaEn) VALUES (@u, @id, @n, @t, @a)
+            ON CONFLICT(UsuarioId, TmdbId) DO UPDATE SET Nota = @n, Texto = @t, ActualizadaEn = @a
+            """;
+        cmd.Parameters.AddWithValue("@u", usuarioId);
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@n", (object?)nota ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@t", (object?)texto ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@a", DateTime.Now.Ticks);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task BorrarResenaAsync(int usuarioId, int tmdbId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM Resena WHERE UsuarioId = @u AND TmdbId = @id";
+        cmd.Parameters.AddWithValue("@u", usuarioId);
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    // Nombre con que se firman las reseñas del dueño (las de LocalMovie no
+    // guardan autor: la app WPF tiene una sola nota por película). Se usa la
+    // primera cuenta admin, que es el perfil con que el dueño entró a la web.
+    public async Task<string?> NombreDuenoAsync()
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Username FROM Usuario WHERE Rol = 'admin' ORDER BY Id LIMIT 1";
+        return (string?)await cmd.ExecuteScalarAsync();
+    }
+
+    // ── Pedidos ──────────────────────────────────────────────────────────
+
+    public record PedidoGuardado(int Id, int UsuarioId, string Username, int TmdbId, string Titulo,
+        string? Anio, string? PosterUrl, string? Nota, string Estado, long CreadoEn, long? ResueltoEn);
+
+    private const string ColumnasPedido = """
+        p.Id, p.UsuarioId, u.Username, p.TmdbId, p.Titulo, p.Anio, p.PosterUrl, p.Nota,
+        p.Estado, p.CreadoEn, p.ResueltoEn
+        """;
+
+    private static PedidoGuardado LeerPedido(SqliteDataReader r) => new(
+        r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetInt32(3), r.GetString(4),
+        r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
+        r.IsDBNull(7) ? null : r.GetString(7), r.GetString(8), r.GetInt64(9),
+        r.IsDBNull(10) ? null : r.GetInt64(10));
+
+    // Pedir de nuevo una película rechazada la vuelve a dejar pendiente.
+    public async Task CrearPedidoAsync(int usuarioId, int tmdbId, string titulo, string? anio, string? poster, string? nota)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO Pedido (UsuarioId, TmdbId, Titulo, Anio, PosterUrl, Nota, CreadoEn)
+            VALUES (@u, @id, @t, @a, @p, @n, @c)
+            ON CONFLICT(UsuarioId, TmdbId) DO UPDATE SET
+                Estado = 'pendiente', Nota = @n, CreadoEn = @c, ResueltoEn = NULL
+            """;
+        cmd.Parameters.AddWithValue("@u", usuarioId);
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@t", titulo);
+        cmd.Parameters.AddWithValue("@a", (object?)anio ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@p", (object?)poster ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@n", (object?)nota ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@c", DateTime.Now.Ticks);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<PedidoGuardado?> GetMiPedidoAsync(int usuarioId, int tmdbId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT {ColumnasPedido} FROM Pedido p JOIN Usuario u ON u.Id = p.UsuarioId " +
+                          "WHERE p.UsuarioId = @u AND p.TmdbId = @id";
+        cmd.Parameters.AddWithValue("@u", usuarioId);
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        await using var r = await cmd.ExecuteReaderAsync();
+        return await r.ReadAsync() ? LeerPedido(r) : null;
+    }
+
+    public async Task<List<PedidoGuardado>> GetPedidosAsync(int? usuarioId = null)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        // Pendientes primero; de los resueltos, solo los de los últimos 30 días.
+        cmd.CommandText = $"SELECT {ColumnasPedido} FROM Pedido p JOIN Usuario u ON u.Id = p.UsuarioId " +
+                          "WHERE (p.Estado = 'pendiente' OR p.ResueltoEn > @desde) " +
+                          (usuarioId is null ? "" : "AND p.UsuarioId = @u ") +
+                          "ORDER BY p.Estado != 'pendiente', p.CreadoEn DESC";
+        cmd.Parameters.AddWithValue("@desde", DateTime.Now.AddDays(-30).Ticks);
+        if (usuarioId is not null) cmd.Parameters.AddWithValue("@u", usuarioId);
+        var lista = new List<PedidoGuardado>();
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync()) lista.Add(LeerPedido(r));
+        return lista;
+    }
+
+    public async Task<bool> CancelarPedidoAsync(int usuarioId, int tmdbId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM Pedido WHERE UsuarioId = @u AND TmdbId = @id AND Estado = 'pendiente'";
+        cmd.Parameters.AddWithValue("@u", usuarioId);
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        return await cmd.ExecuteNonQueryAsync() > 0;
+    }
+
+    public async Task<bool> RechazarPedidoAsync(int pedidoId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE Pedido SET Estado = 'rechazada', ResueltoEn = @a WHERE Id = @id AND Estado = 'pendiente'";
+        cmd.Parameters.AddWithValue("@id", pedidoId);
+        cmd.Parameters.AddWithValue("@a", DateTime.Now.Ticks);
+        return await cmd.ExecuteNonQueryAsync() > 0;
+    }
+
+    // Al vincular un archivo, todos los pedidos de esa película se cumplen
+    // solos: el admin no tiene que acordarse de marcarlos.
+    public async Task<int> CumplirPedidosAsync(int tmdbId)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE Pedido SET Estado = 'agregada', ResueltoEn = @a WHERE TmdbId = @id AND Estado = 'pendiente'";
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@a", DateTime.Now.Ticks);
+        return await cmd.ExecuteNonQueryAsync();
     }
 }

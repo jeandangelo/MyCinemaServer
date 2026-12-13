@@ -98,6 +98,7 @@ function mostrarAcceso() {
 
 function entrar(usuario) {
   usuarioActual = usuario;
+  $("seccion-mis-pedidos").hidden = true;
   $("perfil-activo").textContent = usuario.username;
   // La pestaña es solo comodidad: el servidor rechaza /api/admin/* (403) a
   // quien no sea admin, aunque alguien la muestre a mano.
@@ -179,7 +180,160 @@ function crearCard(peli, mostrarProgreso) {
   return btn;
 }
 
+// ── Reseñas y pedidos ──
+const NOMBRES_ESTADO = { pendiente: "Pendiente", agregada: "¡Ya está disponible!", rechazada: "No se va a agregar" };
+
+function estrellas(n) {
+  if (!n) return "";
+  return "★".repeat(Math.floor(n)) + (n % 1 ? "½" : "");
+}
+
+// Opciones del selector de nota: "Sin nota", ½, ★, ★½ … ★★★★★
+(() => {
+  const sel = $("resena-nota");
+  sel.append(el("option", { value: "", text: "Sin nota" }));
+  for (let n = 0.5; n <= 5; n += 0.5) sel.append(el("option", { value: String(n), text: n === 0.5 ? "½" : estrellas(n) }));
+})();
+
+let resenaTmdbId = 0;
+
+async function cargarResenas(tmdbId) {
+  resenaTmdbId = tmdbId;
+  $("resena-nota").value = "";
+  $("resena-texto").value = "";
+  $("btn-borrar-resena").hidden = true;
+  $("estado-resena").textContent = "";
+  let lista = [];
+  try { lista = await (await api(`/api/reviews/${tmdbId}`)).json(); } catch { return; }
+  if (tmdbId !== resenaTmdbId) return;
+
+  const mia = lista.find((r) => r.mine);
+  if (mia) {
+    $("resena-nota").value = mia.rating ? String(mia.rating) : "";
+    $("resena-texto").value = mia.text || "";
+    $("btn-borrar-resena").hidden = false;
+  }
+  $("lista-resenas").replaceChildren(...lista.map((r) => el("div", { class: "resena" },
+    el("div", {},
+      el("span", { class: "autor", text: r.username },
+        r.isOwner ? el("span", { class: "etiqueta", text: "dueño" }) : null,
+        r.mine ? el("span", { class: "etiqueta", text: "(tú)" }) : null),
+      r.rating ? el("span", { class: "estrellas", text: estrellas(r.rating) }) : null),
+    r.text ? el("p", { text: r.text }) : null)));
+  $("seccion-resenas").hidden = lista.length === 0;
+}
+
+$("btn-guardar-resena").onclick = async () => {
+  const nota = $("resena-nota").value;
+  const cuerpo = { rating: nota ? Number(nota) : null, text: $("resena-texto").value };
+  $("estado-resena").textContent = "Guardando…";
+  let r;
+  try {
+    r = await api(`/api/reviews/${resenaTmdbId}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
+    });
+  } catch { return; }
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    $("estado-resena").textContent = e.error || e.detail || "No se pudo guardar.";
+    return;
+  }
+  await cargarResenas(resenaTmdbId);
+  $("estado-resena").textContent = "Guardada.";
+};
+
+$("btn-borrar-resena").onclick = async () => {
+  try { await api(`/api/reviews/${resenaTmdbId}`, { method: "DELETE" }); } catch { return; }
+  await cargarResenas(resenaTmdbId);
+  $("estado-resena").textContent = "Reseña borrada.";
+};
+
+// Botón "Pedir" de la ficha: solo invitados y solo si no se puede reproducir.
+async function cargarPedido(f) {
+  const btn = $("btn-pedir"), estado = $("estado-pedido");
+  btn.hidden = true;
+  estado.hidden = true;
+  if (usuarioActual?.esAdmin || f.tieneArchivo) return;
+
+  let r;
+  try { r = await api(`/api/requests/${f.tmdbId}`); } catch { return; }
+  const pedido = r.status === 200 ? await r.json() : null;
+
+  if (pedido?.status === "pendiente") {
+    estado.textContent = `Ya la pediste el ${pedido.createdAt}. `;
+    estado.append(el("button", { class: "enlace", text: "Cancelar pedido", onclick: async () => {
+      await api(`/api/requests/${f.tmdbId}`, { method: "DELETE" }).catch(() => {});
+      cargarPedido(f);
+    } }));
+    estado.hidden = false;
+    return;
+  }
+  if (pedido?.status === "rechazada") {
+    estado.textContent = "La pediste, pero no se va a agregar por ahora.";
+    estado.hidden = false;
+  }
+  btn.hidden = false;
+  btn.textContent = pedido ? "Pedirla de nuevo" : "Pedir esta película";
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const resp = await api("/api/requests", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tmdbId: f.tmdbId }),
+      });
+      const cuerpo = await resp.json().catch(() => ({}));
+      if (!resp.ok) toast(cuerpo.error || cuerpo.detail || "No se pudo pedir.", true);
+      else toast(`Pediste "${f.title}". Te aparecerá en tu biblioteca cuando esté.`);
+    } catch { /* api() ya llevó al login */ }
+    btn.disabled = false;
+    cargarPedido(f);
+  };
+}
+
+function filaPedido(p, acciones) {
+  return el("li", { class: "pedido" },
+    p.posterUrl ? el("img", { src: p.posterUrl, alt: "", loading: "lazy" }) : el("span", { class: "sin-img" }),
+    el("div", { class: "info" },
+      el("div", { text: [p.title, p.year].filter(Boolean).join(" · ") }),
+      el("div", { class: "detalle" },
+        el("span", { class: `estado-${p.status}`, text: NOMBRES_ESTADO[p.status] || p.status }),
+        ` · ${p.username} · ${p.createdAt}`,
+        p.note ? ` · "${p.note}"` : "")),
+    acciones);
+}
+
+// Biblioteca del invitado: sus pedidos y en qué van.
+async function cargarMisPedidos() {
+  if (!usuarioActual || usuarioActual.esAdmin) return;
+  let lista = [];
+  try { lista = await (await api("/api/requests")).json(); } catch { return; }
+  $("lista-mis-pedidos").replaceChildren(...lista.map((p) => {
+    const li = filaPedido(p, null);
+    li.onclick = () => abrirFicha(p.tmdbId);
+    li.style.cursor = "pointer";
+    return li;
+  }));
+  $("seccion-mis-pedidos").hidden = lista.length === 0;
+}
+
+// Pestaña Agregar del admin: pedidos de todos.
+async function cargarPedidosAdmin() {
+  let lista = [];
+  try { lista = await (await api("/api/admin/requests")).json(); } catch { return; }
+  $("lista-pedidos").replaceChildren(...lista.map((p) => filaPedido(p,
+    p.status === "pendiente"
+      ? el("div", {},
+          el("button", { class: "btn-chico", text: "Ver", onclick: () => abrirFicha(p.tmdbId) }), " ",
+          el("button", { class: "btn-chico", text: "Rechazar", onclick: async () => {
+            await api(`/api/admin/requests/${p.id}/reject`, { method: "POST" }).catch(() => {});
+            cargarPedidosAdmin();
+          } }))
+      : null)));
+  $("seccion-pedidos").hidden = lista.length === 0;
+}
+
 async function cargarBiblioteca() {
+  cargarMisPedidos();
   const [todas, continuar] = await Promise.all([
     (await api("/api/movies")).json(),
     (await api("/api/continue-watching")).json(),
@@ -334,6 +488,9 @@ async function abrirFicha(tmdbId, local = null) {
     p.character ? el("span", { text: p.character }) : null)));
   $("seccion-reparto").hidden = f.cast.length === 0;
 
+  cargarResenas(f.tmdbId);
+  cargarPedido(f);
+
   $("fila-recomendadas").replaceChildren(...f.recommendations.map(crearCardCatalogo));
   $("seccion-recomendadas").hidden = f.recommendations.length === 0;
 
@@ -475,6 +632,7 @@ async function vincular(item) {
   $("panel-vincular").hidden = true;
   archivoElegido = null;
   pintarArchivos();
+  cargarPedidosAdmin(); // el vínculo cumple los pedidos de esa película
   toast(`"${cuerpo.title}" ya está en tu biblioteca.`);
 }
 
@@ -490,7 +648,7 @@ async function desvincular(archivo) {
   pintarArchivos();
 }
 
-$("tab-agregar").onclick = () => { mostrar("agregar"); cargarArchivos(); };
+$("tab-agregar").onclick = () => { mostrar("agregar"); cargarPedidosAdmin(); cargarArchivos(); };
 
 $("btn-volver").onclick = () => {
   mostrar(pantallaBase);

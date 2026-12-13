@@ -39,3 +39,9 @@ public record CredencialesDto(string? Username, string? Password);
 
 // Cuerpo de POST /api/admin/link: ruta RELATIVA a PeliculasRoot + película TMDB.
 public record VincularDto(string? Path, int TmdbId);
+
+// PUT /api/reviews/{tmdbId}: nota 0.5–5 en pasos de 0.5 (o null) y texto libre.
+public record ResenaDto(double? Rating, string? Text);
+
+// POST /api/requests: la película pedida y un comentario opcional.
+public record PedidoDto(int TmdbId, string? Note);

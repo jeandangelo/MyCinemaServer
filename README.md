@@ -85,6 +85,15 @@ GET  /api/catalog/movie/{id}  ficha completa (reparto, tráiler, recomendaciones
 GET  /api/admin/files         videos de PeliculasRoot + vínculo actual + sugerencia (solo admin)
 POST /api/admin/link          { path (relativa), tmdbId } → agrega a la biblioteca (solo admin)
 POST /api/admin/unlink/{id}   quita el archivo (no lo borra del disco) (solo admin)
+GET  /api/reviews/{id}        reseñas de todos para esa película
+PUT  /api/reviews/{id}        { rating?, text? } tu reseña (la del dueño va a MyCinema)
+DELETE /api/reviews/{id}      borra tu reseña
+POST /api/requests            { tmdbId, note? } pedir una película (invitados)
+GET  /api/requests            tus pedidos y su estado
+GET  /api/requests/{id}       tu pedido de esa película (204 si no hay)
+DELETE /api/requests/{id}     cancelar un pedido pendiente
+GET  /api/admin/requests      pedidos de todos (solo admin)
+POST /api/admin/requests/{n}/reject  rechazar un pedido (solo admin)
 ```
 
 ## Catálogo TMDB (pestaña "Explorar")

@@ -45,6 +45,12 @@
   <!-- Biblioteca -->
   <section id="pantalla-biblioteca" class="contenido" hidden>
 
+    <!-- Solo invitados: lo que pidieron y en qué va -->
+    <div id="seccion-mis-pedidos" hidden>
+      <h2>Tus pedidos</h2>
+      <ul id="lista-mis-pedidos" class="lista-pedidos"></ul>
+    </div>
+
     <div id="seccion-continuar" hidden>
       <h2>Continuar viendo</h2>
       <div id="fila-continuar" class="fila"></div>
@@ -73,6 +79,12 @@
 
   <!-- Agregar (solo admin): vincular videos de la carpeta de películas con TMDB -->
   <section id="pantalla-agregar" class="contenido" hidden>
+    <div id="seccion-pedidos" hidden>
+      <h2>Pedidos de tus invitados</h2>
+      <p class="ficha-meta">Se marcan como cumplidos solos cuando vinculas el archivo de esa película.</p>
+      <ul id="lista-pedidos" class="lista-pedidos"></ul>
+    </div>
+
     <div class="agregar-cabecera">
       <h2>Archivos en tu carpeta de películas</h2>
       <label class="check"><input id="ver-vinculados" type="checkbox"> Mostrar también los ya vinculados</label>
@@ -109,12 +121,31 @@
           <div class="ficha-acciones">
             <button id="btn-reproducir" class="btn-principal" hidden>▶ Reproducir</button>
             <a id="btn-trailer" class="btn-secundario" target="_blank" rel="noopener" hidden>Ver tráiler</a>
+            <button id="btn-pedir" class="btn-secundario" hidden>Pedir esta película</button>
           </div>
+          <p id="estado-pedido" class="ficha-estado" hidden></p>
           <p id="ficha-estado" class="ficha-estado"></p>
         </div>
       </div>
       <p id="ficha-sinopsis" class="ficha-sinopsis"></p>
       <p id="ficha-direccion" class="ficha-meta"></p>
+      <!-- Tu reseña: nota de 0.5 a 5 y texto libre (modo Letterboxd) -->
+      <div class="seccion-resena">
+        <h2>Tu reseña</h2>
+        <div class="form-resena">
+          <select id="resena-nota" aria-label="Tu nota"></select>
+          <textarea id="resena-texto" rows="3" maxlength="4000" placeholder="¿Qué te pareció? (opcional)"></textarea>
+          <div class="ficha-acciones">
+            <button id="btn-guardar-resena" class="btn-chico principal">Guardar</button>
+            <button id="btn-borrar-resena" class="btn-chico" hidden>Borrar</button>
+            <span id="estado-resena" class="ficha-estado"></span>
+          </div>
+        </div>
+      </div>
+      <div id="seccion-resenas" hidden>
+        <h2>Reseñas</h2>
+        <div id="lista-resenas" class="lista-resenas"></div>
+      </div>
       <div id="seccion-reparto" hidden>
         <h2>Reparto</h2>
         <div id="fila-reparto" class="fila reparto"></div>

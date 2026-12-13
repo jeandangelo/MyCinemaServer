@@ -325,4 +325,59 @@ public class BibliotecaDb
         cmd.Parameters.AddWithValue("@id", tmdbId);
         return await cmd.ExecuteNonQueryAsync() > 0;
     });
+
+    // ── Reseña del dueño (contrato v5) ───────────────────────────────────
+    // Es el modo Letterboxd de la app WPF: UserRating + ReviewText en
+    // LocalMovie, así lo que escribas en la web aparece en la app y viceversa.
+
+    public Task<(double? Nota, string? Texto)?> GetResenaDuenoAsync(int tmdbId) =>
+        ReintentarAsync<(double?, string?)?>(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT UserRating, ReviewText FROM LocalMovie WHERE TmdbId = @id " +
+                          "AND (UserRating IS NOT NULL OR (ReviewText IS NOT NULL AND ReviewText != '')) LIMIT 1";
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) return null;
+        return (r.IsDBNull(0) ? null : r.GetDouble(0), r.IsDBNull(1) ? null : r.GetString(1));
+    });
+
+    // Si la película no existe en LocalMovie se crea SIN archivo (como hace
+    // SetRatingAsync de la app WPF), pero con su metadata de TMDB para que no
+    // quede un stub sin título. No toca FilePath, progreso ni marcas.
+    public Task GuardarResenaDuenoAsync(int tmdbId, double? nota, string? texto, MetadataPelicula meta) =>
+        ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE LocalMovie SET UserRating = @n, ReviewText = @t WHERE TmdbId = @id;
+            INSERT INTO LocalMovie (TmdbId, Title, ImageUrl, Overview, Year, Rating, UserRating, ReviewText,
+                                    IsWatchlist, IsWatched, IsFavorite, IsDownloaded, ProgressSeconds, AddedAt)
+            SELECT @id, @title, @img, @ov, @y, @r, @n, @t, 0, 0, 0, 0, 0, @ahora
+            WHERE changes() = 0;
+            """;
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        cmd.Parameters.AddWithValue("@n", (object?)nota ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@t", (object?)texto ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@title", meta.Title);
+        cmd.Parameters.AddWithValue("@img", (object?)meta.ImageUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@ov", (object?)meta.Overview ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@y", (object?)meta.Year ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@r", (object?)meta.Rating ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@ahora", DateTime.Now.Ticks);
+        await cmd.ExecuteNonQueryAsync();
+        return true;
+    });
+
+    public Task BorrarResenaDuenoAsync(int tmdbId) => ReintentarAsync(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE LocalMovie SET UserRating = NULL, ReviewText = NULL WHERE TmdbId = @id";
+        cmd.Parameters.AddWithValue("@id", tmdbId);
+        await cmd.ExecuteNonQueryAsync();
+        return true;
+    });
 }

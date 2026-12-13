@@ -1,6 +1,16 @@
 # SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
 
-**Versión del contrato: 4** (dic-2026).
+**Versión del contrato: 5** (dic-2026).
+
+> **Cambios de v4 → v5:** reseñas del dueño desde la web (modo Letterboxd).
+> - `GuardarResenaDuenoAsync`: escribe `UserRating` y `ReviewText`. Si la
+>   película no existe en LocalMovie, la inserta SIN archivo (`FilePath` NULL)
+>   con su metadata de TMDB, como hace `SetRatingAsync` de la app WPF pero sin
+>   dejar un stub sin título. No toca archivo, progreso ni marcas.
+> - `BorrarResenaDuenoAsync`: `UserRating` y `ReviewText` a NULL.
+> - Las reseñas de invitados NO van aquí: viven en `MyCinemaServer.db`.
+> - Diferencia conocida con la app WPF: al puntuar allá se sincroniza la
+>   metadata al banco de escenas (CineReel); desde la web no.
 
 > **Cambios de v3 → v4:** la frontera de escritura se amplía para que el
 > admin agregue películas desde la web (pestaña "Agregar"), igual que
@@ -108,6 +118,7 @@ El servidor escribe **únicamente**:
   propia del servidor).
 - Desde v4, vínculo de archivo + metadata TMDB (ver cambios v3 → v4), vía
   `POST /api/admin/link` y `/api/admin/unlink/{tmdbId}`.
+- Desde v5, `UserRating`/`ReviewText` del dueño, vía `PUT|DELETE /api/reviews/{tmdbId}`.
 Todo lo demás es lectura. Cualquier escritura nueva = subir la versión del
 contrato y documentarla aquí.
 

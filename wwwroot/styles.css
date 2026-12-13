@@ -164,6 +164,35 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 }
 .toast.error { background: #b71c1c; }
 
+/* ── Reseñas ── */
+.seccion-resena { margin-top: 18px; max-width: 760px; }
+.form-resena { display: flex; flex-direction: column; gap: 10px; }
+.form-resena select, .form-resena textarea {
+  background: var(--tarjeta); color: var(--texto); border: 1px solid #333; border-radius: 6px;
+  font: inherit; font-size: 15px; padding: 10px 12px; outline: none;
+}
+.form-resena select { width: max-content; }
+.form-resena textarea { resize: vertical; min-height: 70px; }
+.lista-resenas { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.resena { background: var(--tarjeta); border-radius: 6px; padding: 12px 14px; }
+.resena .autor { font-weight: 600; font-size: 14px; }
+.resena .autor .etiqueta { color: var(--texto-suave); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.resena .estrellas { color: #ffd54f; margin-left: 8px; font-size: 14px; }
+.resena p { color: #ddd; margin-top: 6px; line-height: 1.5; white-space: pre-wrap; }
+
+/* ── Pedidos ── */
+.lista-pedidos { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 10px 0 18px; }
+.pedido {
+  background: var(--tarjeta); border-radius: 6px; padding: 10px 12px;
+  display: flex; gap: 12px; align-items: center;
+}
+.pedido img, .pedido .sin-img { width: 44px; height: 66px; object-fit: cover; border-radius: 4px; background: #222; flex-shrink: 0; }
+.pedido .info { flex: 1; min-width: 0; font-size: 14px; }
+.pedido .detalle { color: var(--texto-suave); font-size: 12px; margin-top: 3px; }
+.pedido .estado-pendiente { color: #ffb74d; }
+.pedido .estado-agregada { color: #81c784; }
+.pedido .estado-rechazada { color: #e57373; }
+
 /* ── Ficha ── */
 #pantalla-ficha { position: relative; min-height: 100vh; }
 .ficha-fondo {
