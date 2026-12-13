@@ -33,6 +33,14 @@ Documentos clave:
   (`Auth/Autenticacion.cs`). `/api/profiles` se eliminó (exponía los nombres).
   Limitación conocida: la sesión HLS es por película, no por usuario; dos
   personas viendo la MISMA película transcodificada a la vez se pisan.
+- **13-dic-2026 — Catálogo TMDB ("Explorar")**: populares, en cines, mejor
+  valoradas, próximamente, búsqueda y ficha de CUALQUIER película (reparto,
+  dirección, tráiler, recomendaciones), marcando las que están en la
+  biblioteca. `Catalogo/Tmdb.cs` hace de proxy con caché en memoria: la key
+  vive solo en `appsettings.local.json` (gitignored, plantilla en
+  `appsettings.local.example.json`) y nunca llega al navegador. Sin key, todo
+  funciona salvo Explorar (503 con explicación); la ficha de una película de
+  la biblioteca cae a reproducir directo.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.
@@ -116,6 +124,8 @@ Cuando se haga, ojo con esto:
   sesiones, progreso de invitados). Esquema propio, fuera del contrato.
 - `Auth/` — `Contrasenas` (PBKDF2, mismos parámetros que la app WPF) y
   `Autenticacion` (middleware de sesión, endpoints /api/auth, rate limit).
+- `Catalogo/Tmdb.cs` — ÚNICO punto de contacto con TMDB (proxy + caché +
+  modelos slim). `Tmdb:BaseUrl` existe solo para probar contra un TMDB falso.
 - `appsettings.json` — TODA ruta/puerto (DbPath, PeliculasRoot, FfmpegPath,
   urls). NUNCA hardcodear.
 
@@ -131,8 +141,12 @@ Cuando se haga, ojo con esto:
    colgado (a VLC en la app WPF le pasaba; aquí no se repite).
 4. Remux sin recompresión (`-c copy`). Transcodificar es decisión aparte y
    documentada, no un "mientras tanto".
-5. Este repo nace limpio y compartible: nada de API keys ni secretos (la de
-   TMDB vive solo en MyCinema, en config local).
+5. Este repo nace limpio y compartible: nada de API keys ni secretos en git.
+   La key de TMDB va en `appsettings.local.json` (ignorado) y jamás se loguea:
+   por eso `System.Net.Http.HttpClient` está en Warning (su log Information
+   imprime la URL completa, key incluida).
+7. Textos que vienen de TMDB o de usuarios se pintan con `textContent` (helper
+   `el()` en app.js), nunca con innerHTML.
 
 ## Comandos
 ```powershell

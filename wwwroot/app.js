@@ -1,5 +1,5 @@
 // Cliente web de MyCinemaServer — JS vanilla, sin frameworks.
-// Flujo: acceso (login/registro) → biblioteca (con "Continuar viendo") → player.
+// Flujo: acceso (login/registro) → biblioteca / explorar → ficha → player.
 // La sesión es una cookie HttpOnly que pone el servidor: este código nunca ve
 // el token, solo pregunta /api/auth/me para saber si hay sesión.
 // El progreso se reporta cada 30 s (mismo intervalo que el autoguardado del
@@ -12,11 +12,43 @@ const $ = (id) => document.getElementById(id);
 const pantallas = {
   acceso: $("pantalla-acceso"),
   biblioteca: $("pantalla-biblioteca"),
+  explorar: $("pantalla-explorar"),
+  ficha: $("pantalla-ficha"),
   player: $("pantalla-player"),
 };
 
+// Pantallas "de navegación": llevan la barra con pestañas y son a donde se
+// vuelve al cerrar una ficha o el reproductor.
+const CON_BARRA = ["biblioteca", "explorar", "ficha"];
+let pantallaActual = null;
+let pantallaBase = "biblioteca"; // última pestaña (biblioteca o explorar)
+
 function mostrar(nombre) {
   for (const [n, el] of Object.entries(pantallas)) el.hidden = n !== nombre;
+  $("barra-app").hidden = !CON_BARRA.includes(nombre);
+  if (nombre === "biblioteca" || nombre === "explorar") {
+    pantallaBase = nombre;
+    $("tab-biblioteca").classList.toggle("activa", nombre === "biblioteca");
+    $("tab-explorar").classList.toggle("activa", nombre === "explorar");
+  }
+  pantallaActual = nombre;
+  window.scrollTo(0, 0);
+}
+
+// Construye elementos sin innerHTML. Los títulos y textos vienen de TMDB y,
+// desde que hay invitados, también pasan por manos de terceros: con
+// textContent nunca se interpretan como HTML (sin riesgo de XSS).
+function el(tag, props = {}, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const h of hijos) if (h) e.append(h);
+  return e;
 }
 
 // ── Estado del player ──
@@ -25,6 +57,7 @@ let peliActual = null;   // película en reproducción
 let baseOffset = 0;      // en remux, el stream arranca en ?t= y currentTime parte de 0
 let posicionSegura = 0;  // último segundo confirmado dentro del reproductor
 let timerProgreso = null;
+let pantallaTrasPlayer = "biblioteca";
 
 // Segundo real dentro de la película (currentTime + offset del remux).
 const segundoActual = () => baseOffset + (video.currentTime || 0);
@@ -117,9 +150,9 @@ function crearCard(peli, mostrarProgreso) {
   const btn = document.createElement("button");
   btn.className = "card";
 
-  btn.innerHTML = peli.imageUrl
-    ? `<img src="${peli.imageUrl}" alt="" loading="lazy">`
-    : `<span class="sin-poster">${peli.title}</span>`;
+  btn.append(peli.imageUrl
+    ? el("img", { src: peli.imageUrl, alt: "", loading: "lazy" })
+    : el("span", { class: "sin-poster", text: peli.title }));
 
   if (!peli.tieneArchivo)
     btn.insertAdjacentHTML("beforeend", `<span class="no-reproducible">Sin archivo vinculado</span>`);
@@ -133,7 +166,10 @@ function crearCard(peli, mostrarProgreso) {
       `<span class="progreso"><div style="width:${pct}%"></div></span>`);
   }
 
-  if (peli.tieneArchivo) btn.onclick = () => reproducir(peli);
+  // "Continuar viendo" va directo al reproductor; la grilla abre la ficha,
+  // donde está el botón de reproducir junto con la info de la película.
+  if (peli.tieneArchivo)
+    btn.onclick = mostrarProgreso ? () => reproducir(peli) : () => abrirFicha(peli.tmdbId, peli);
   return btn;
 }
 
@@ -155,6 +191,161 @@ async function cargarBiblioteca() {
   $("vacio").hidden = reproducibles.length > 0;
 }
 
+// ── Explorar (catálogo TMDB) ──
+const FILAS_EXPLORAR = [
+  ["popular", "Populares"],
+  ["now_playing", "En cines"],
+  ["top_rated", "Mejor valoradas"],
+  ["upcoming", "Próximamente"],
+];
+let explorarCargado = false;
+let busquedaActual = 0; // descarta respuestas de búsquedas viejas
+
+function crearCardCatalogo(item) {
+  const btn = el("button", { class: "card", title: item.title, onclick: () => abrirFicha(item.tmdbId) },
+    item.posterUrl
+      ? el("img", { src: item.posterUrl, alt: "", loading: "lazy" })
+      : el("span", { class: "sin-poster", text: item.title }));
+  if (item.enBiblioteca) btn.append(el("span", { class: "badge-tengo", text: "EN TU BIBLIOTECA" }));
+  if (item.rating) btn.append(el("span", { class: "nota", text: `★ ${item.rating}` }));
+  return btn;
+}
+
+// Respuestas de error del catálogo: 503 = falta la key, 502 = TMDB no respondió.
+async function avisoCatalogo(r) {
+  const cuerpo = await r.json().catch(() => ({}));
+  return cuerpo.detail || "No se pudo cargar el catálogo.";
+}
+
+async function cargarExplorar() {
+  if (explorarCargado) return;
+  const cont = $("filas-explorar");
+  cont.replaceChildren();
+  $("aviso-explorar").hidden = true;
+
+  for (const [tipo, titulo] of FILAS_EXPLORAR) {
+    const fila = el("div", { class: "fila" });
+    cont.append(el("h2", { text: titulo }), fila);
+    api(`/api/catalog/list/${tipo}`).then(async (r) => {
+      if (!r.ok) {
+        $("aviso-explorar").textContent = await avisoCatalogo(r);
+        $("aviso-explorar").hidden = false;
+        explorarCargado = false;
+        return;
+      }
+      for (const item of await r.json()) fila.append(crearCardCatalogo(item));
+    }).catch(() => {});
+  }
+  explorarCargado = true;
+}
+
+async function buscar(texto) {
+  const id = ++busquedaActual;
+  const q = texto.trim();
+  $("resultados").hidden = q.length === 0;
+  $("filas-explorar").hidden = q.length > 0;
+  if (!q) return;
+
+  $("titulo-resultados").textContent = "Buscando…";
+  try {
+    const r = await api(`/api/catalog/search?q=${encodeURIComponent(q)}`);
+    if (id !== busquedaActual) return;
+    const grilla = $("grilla-resultados");
+    grilla.replaceChildren();
+    if (!r.ok) { $("titulo-resultados").textContent = await avisoCatalogo(r); return; }
+    const items = await r.json();
+    $("titulo-resultados").textContent = items.length
+      ? `Resultados para "${q}"` : `No se encontró nada para "${q}"`;
+    for (const item of items) grilla.append(crearCardCatalogo(item));
+  } catch { /* sin sesión: api() ya llevó al login */ }
+}
+
+// Espera a que deje de escribir (350 ms) para no consultar en cada tecla.
+let timerBusqueda = null;
+$("buscador").addEventListener("input", (e) => {
+  clearTimeout(timerBusqueda);
+  timerBusqueda = setTimeout(() => buscar(e.target.value), 350);
+});
+
+$("tab-biblioteca").onclick = () => { mostrar("biblioteca"); cargarBiblioteca(); };
+$("tab-explorar").onclick = () => { mostrar("explorar"); cargarExplorar(); };
+
+// ── Ficha ──
+let fichaActual = 0;
+
+function formatearDuracion(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+
+// `local` = la película de la biblioteca, si se abrió desde ahí. Sirve de
+// respaldo: si TMDB no responde (o falta la key) se reproduce directo en vez
+// de dejar al usuario sin poder ver su propia película.
+async function abrirFicha(tmdbId, local = null) {
+  const id = ++fichaActual;
+  let r;
+  try { r = await api(`/api/catalog/movie/${tmdbId}`); } catch { return; }
+  if (id !== fichaActual) return;
+  if (!r.ok) {
+    if (local) return reproducir(local);
+    alertaSuave(await avisoCatalogo(r));
+    return;
+  }
+  const f = await r.json();
+
+  $("ficha-fondo").style.backgroundImage = f.backdropUrl ? `url("${f.backdropUrl}")` : "none";
+  $("ficha-poster").src = f.posterUrl || "";
+  $("ficha-poster").hidden = !f.posterUrl;
+  $("ficha-titulo").textContent = f.title;
+
+  const meta = [f.year, f.runtime && formatearDuracion(f.runtime), f.genres.join(", ")]
+    .filter(Boolean);
+  if (f.rating) meta.push(`★ ${f.rating} en TMDB`);
+  if (f.originalTitle && f.originalTitle !== f.title) meta.unshift(f.originalTitle);
+  $("ficha-meta").textContent = meta.join(" · ");
+  $("ficha-tagline").textContent = f.tagline || "";
+  $("ficha-sinopsis").textContent = f.overview || "Sin sinopsis en español.";
+  $("ficha-direccion").textContent = f.directors.length ? `Dirección: ${f.directors.join(", ")}` : "";
+
+  // Reproducir solo si está en la biblioteca CON archivo.
+  $("btn-reproducir").hidden = !f.tieneArchivo;
+  $("btn-reproducir").onclick = async () => {
+    const peli = local ?? await (await api(`/api/movies/${f.tmdbId}`)).json();
+    reproducir(peli);
+  };
+  $("ficha-estado").textContent = f.tieneArchivo ? ""
+    : f.enBiblioteca ? "Está en tu lista, pero todavía sin archivo para reproducir."
+    : "No está en la biblioteca.";
+
+  const trailer = $("btn-trailer");
+  trailer.hidden = !f.trailerYoutubeKey;
+  if (f.trailerYoutubeKey) trailer.href = `https://www.youtube.com/watch?v=${encodeURIComponent(f.trailerYoutubeKey)}`;
+
+  const reparto = $("fila-reparto");
+  reparto.replaceChildren(...f.cast.map((p) => el("div", { class: "actor" },
+    p.photoUrl ? el("img", { src: p.photoUrl, alt: "", loading: "lazy" }) : el("span", { class: "sin-foto" }),
+    el("strong", { text: p.name }),
+    p.character ? el("span", { text: p.character }) : null)));
+  $("seccion-reparto").hidden = f.cast.length === 0;
+
+  $("fila-recomendadas").replaceChildren(...f.recommendations.map(crearCardCatalogo));
+  $("seccion-recomendadas").hidden = f.recommendations.length === 0;
+
+  mostrar("ficha");
+}
+
+$("btn-volver").onclick = () => {
+  mostrar(pantallaBase);
+  if (pantallaBase === "biblioteca") cargarBiblioteca();
+};
+
+// Aviso no bloqueante (alert() congelaría la página en la PS4/TV).
+function alertaSuave(texto) {
+  const a = $("aviso-explorar");
+  a.textContent = texto;
+  a.hidden = false;
+}
+
 // ── Player ──
 function avisar(texto, ms = 4000) {
   const aviso = $("aviso-player");
@@ -168,6 +359,7 @@ function reproducir(peli) {
   const reanudarDesde = peli.progressSeconds > 5 ? peli.progressSeconds : 0;
 
   $("titulo-player").textContent = peli.title;
+  pantallaTrasPlayer = pantallaActual && pantallaActual !== "player" ? pantallaActual : "biblioteca";
   mostrar("player");
 
   ponerSubtitulos(peli.tmdbId);
@@ -289,7 +481,8 @@ async function cerrarPlayer(opciones = {}) {
   peliActual = null;
   baseOffset = 0;
 
-  mostrar("biblioteca");            // salida inmediata
+  // Volver a donde estaba (la ficha, la biblioteca o explorar).
+  mostrar(pantallaTrasPlayer);      // salida inmediata
 
   // Refrescar "Continuar viendo" cuando el guardado haya llegado, para que la
   // lista muestre el progreso recién escrito.

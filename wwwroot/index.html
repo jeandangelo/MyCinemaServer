@@ -28,15 +28,21 @@
     </form>
   </section>
 
+  <!-- Barra común de las pantallas con sesión (biblioteca, explorar, ficha) -->
+  <header id="barra-app" class="barra" hidden>
+    <span class="logo">MYCINEMA<span class="punto"></span></span>
+    <nav class="pestanas">
+      <button id="tab-biblioteca" class="pestana activa">Mi biblioteca</button>
+      <button id="tab-explorar" class="pestana">Explorar</button>
+    </nav>
+    <span class="sesion">
+      <span id="perfil-activo" class="perfil-activo"></span>
+      <button id="btn-salir" class="enlace">Salir</button>
+    </span>
+  </header>
+
   <!-- Biblioteca -->
-  <section id="pantalla-biblioteca" hidden>
-    <header class="barra">
-      <span class="logo">MYCINEMA<span class="punto"></span></span>
-      <span class="sesion">
-        <span id="perfil-activo" class="perfil-activo"></span>
-        <button id="btn-salir" class="enlace">Salir</button>
-      </span>
-    </header>
+  <section id="pantalla-biblioteca" class="contenido" hidden>
 
     <div id="seccion-continuar" hidden>
       <h2>Continuar viendo</h2>
@@ -50,6 +56,49 @@
       No hay películas con archivo vinculado todavía.<br>
       Pronto se podrán agregar desde aquí.
     </p>
+  </section>
+
+  <!-- Explorar: catálogo TMDB completo (vía el servidor, que guarda la key) -->
+  <section id="pantalla-explorar" class="contenido" hidden>
+    <input id="buscador" class="buscador" type="search" placeholder="Buscar cualquier película…"
+           autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <p id="aviso-explorar" class="vacio" hidden></p>
+    <div id="resultados" hidden>
+      <h2 id="titulo-resultados"></h2>
+      <div id="grilla-resultados" class="grilla"></div>
+    </div>
+    <div id="filas-explorar"></div>
+  </section>
+
+  <!-- Ficha de una película (cualquiera, esté o no en la biblioteca) -->
+  <section id="pantalla-ficha" hidden>
+    <div id="ficha-fondo" class="ficha-fondo"></div>
+    <div class="ficha contenido">
+      <button id="btn-volver" class="enlace volver">← Volver</button>
+      <div class="ficha-cabecera">
+        <img id="ficha-poster" class="ficha-poster" alt="">
+        <div class="ficha-datos">
+          <h1 id="ficha-titulo"></h1>
+          <p id="ficha-meta" class="ficha-meta"></p>
+          <p id="ficha-tagline" class="ficha-tagline"></p>
+          <div class="ficha-acciones">
+            <button id="btn-reproducir" class="btn-principal" hidden>▶ Reproducir</button>
+            <a id="btn-trailer" class="btn-secundario" target="_blank" rel="noopener" hidden>Ver tráiler</a>
+          </div>
+          <p id="ficha-estado" class="ficha-estado"></p>
+        </div>
+      </div>
+      <p id="ficha-sinopsis" class="ficha-sinopsis"></p>
+      <p id="ficha-direccion" class="ficha-meta"></p>
+      <div id="seccion-reparto" hidden>
+        <h2>Reparto</h2>
+        <div id="fila-reparto" class="fila reparto"></div>
+      </div>
+      <div id="seccion-recomendadas" hidden>
+        <h2>Si te gusta, mira también</h2>
+        <div id="fila-recomendadas" class="fila"></div>
+      </div>
+    </div>
   </section>
 
   <!-- Player a pantalla completa -->

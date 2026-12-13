@@ -79,7 +79,17 @@ GET  /api/movies/{tmdbId}     detalle
 GET  /api/continue-watching   con progreso y sin terminar (por usuario)
 GET  /api/stream/{tmdbId}     video (MP4 directo con ranges; MKV remux, ?t=segundos)
 POST /api/progress            { tmdbId, seconds, watched? } (por usuario)
+GET  /api/catalog/list/{tipo} popular | now_playing | top_rated | upcoming (TMDB)
+GET  /api/catalog/search?q=   búsqueda en TMDB
+GET  /api/catalog/movie/{id}  ficha completa (reparto, tráiler, recomendaciones)
 ```
+
+## Catálogo TMDB (pestaña "Explorar")
+
+Copiar `appsettings.local.example.json` como `appsettings.local.json` y pegar la
+API key de TMDB (la misma que usa la app de escritorio). Ese archivo está en
+`.gitignore` y `publicar.ps1` lo copia solo a `publish/`. El navegador nunca ve
+la key: el servidor consulta TMDB y le devuelve los datos ya resumidos.
 
 Errores señalizados: `404` sin archivo vinculado; `503` si el montaje rclone no
 responde (con timeout — nunca un request colgado).

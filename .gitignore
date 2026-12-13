@@ -12,3 +12,6 @@ logs/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Secretos locales (API key de TMDB). Ver appsettings.local.example.json
+appsettings.local.json

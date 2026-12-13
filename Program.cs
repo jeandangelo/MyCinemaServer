@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using MyCinemaServer.Auth;
+using MyCinemaServer.Catalogo;
 using MyCinemaServer.Data;
 using MyCinemaServer.Streaming;
 
@@ -10,9 +11,14 @@ using MyCinemaServer.Streaming;
 // Lee el SQLite según SCHEMA_DB.md; no comparte código con la app.
 
 var builder = WebApplication.CreateBuilder(args);
+// Secretos locales (API key de TMDB). Fuera de git, opcional: sin él todo
+// funciona salvo "Explorar", que avisa qué falta.
+builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
 builder.Services.AddSingleton<BibliotecaDb>();
 builder.Services.AddSingleton<ServidorDb>();
 builder.Services.AddLimiteLogin();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<Tmdb>();
 
 var app = builder.Build();
 var config = app.Configuration;
@@ -39,6 +45,8 @@ app.Logger.LogInformation("Esquema: {Resultado}", await db.AsegurarEsquemaAsync(
 // Base propia: cuentas, sesiones y progreso de invitados (se crea si falta).
 await servidorDb.InicializarAsync();
 app.Logger.LogInformation("Base del servidor: {Ruta}", servidorDb.DbPath);
+if (string.IsNullOrWhiteSpace(config["Tmdb:ApiKey"]))
+    app.Logger.LogWarning("Sin Tmdb:ApiKey en appsettings.local.json: \"Explorar\" no estará disponible.");
 
 var timeoutArchivo = TimeSpan.FromSeconds(config.GetValue("MyCinema:TimeoutArchivoSegundos", 8));
 var ffmpegPath = config["MyCinema:FfmpegPath"] ?? "ffmpeg";
@@ -116,6 +124,59 @@ app.MapPost("/api/progress", async (ProgresoDto dto, HttpContext ctx) =>
         return Results.NotFound($"No hay película con TmdbId {dto.TmdbId}");
     await servidorDb.GuardarProgresoAsync(u.Id, dto.TmdbId, dto.Seconds, dto.Watched == true);
     return Results.Ok();
+});
+
+// ── Catálogo TMDB (Explorar) ────────────────────────────────────────────
+// Cualquier película, esté o no en la biblioteca. Las que sí están (con
+// archivo) se marcan para que el cliente ofrezca "Reproducir".
+
+async Task<HashSet<int>> IdsReproduciblesAsync() =>
+    (await db.GetPeliculasAsync()).Where(p => p.TieneArchivo).Select(p => p.TmdbId).ToHashSet();
+
+IResult SinTmdb() => Results.Problem(
+    statusCode: (int)HttpStatusCode.ServiceUnavailable,
+    title: "Catálogo no disponible",
+    detail: "Falta la API key de TMDB en appsettings.local.json (Tmdb:ApiKey).");
+
+IResult TmdbCaido() => Results.Problem(
+    statusCode: (int)HttpStatusCode.BadGateway,
+    title: "TMDB no respondió",
+    detail: "No se pudo consultar el catálogo. Reintenta en unos segundos.");
+
+async Task<IResult> ResponderListaAsync(Tmdb tmdb, List<ItemCatalogo>? items)
+{
+    if (items is null) return tmdb.Configurado ? TmdbCaido() : SinTmdb();
+    var ids = await IdsReproduciblesAsync();
+    return Results.Ok(items.Select(i => i with { EnBiblioteca = ids.Contains(i.TmdbId) }));
+}
+
+app.MapGet("/api/catalog/list/{tipo}", async (string tipo, int? page, Tmdb tmdb, HttpContext ctx) =>
+    Tmdb.Listas.Contains(tipo)
+        ? await ResponderListaAsync(tmdb, await tmdb.ListaAsync(tipo, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted))
+        : Results.NotFound());
+
+app.MapGet("/api/catalog/search", async (string? q, int? page, Tmdb tmdb, HttpContext ctx) =>
+{
+    q = q?.Trim();
+    if (string.IsNullOrEmpty(q) || q.Length > 100) return Results.Ok(Array.Empty<ItemCatalogo>());
+    return await ResponderListaAsync(tmdb, await tmdb.BuscarAsync(q, Math.Clamp(page ?? 1, 1, 50), ctx.RequestAborted));
+});
+
+app.MapGet("/api/catalog/movie/{tmdbId:int}", async (int tmdbId, Tmdb tmdb, HttpContext ctx) =>
+{
+    var ficha = await tmdb.FichaAsync(tmdbId, ctx.RequestAborted);
+    if (ficha is null)
+        return !tmdb.Configurado ? SinTmdb() : Results.NotFound();
+
+    var local = await db.GetPeliculaAsync(tmdbId);
+    var ids = await IdsReproduciblesAsync();
+    return Results.Ok(ficha with
+    {
+        EnBiblioteca = local is not null,
+        TieneArchivo = local?.TieneArchivo == true,
+        Recommendations = ficha.Recommendations
+            .Select(i => i with { EnBiblioteca = ids.Contains(i.TmdbId) }).ToList(),
+    });
 });
 
 // Streaming. `t` = segundo inicial (solo tiene efecto en remux; el MP4

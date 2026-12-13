@@ -54,12 +54,24 @@ body {
 .sesion { display: flex; gap: 14px; align-items: center; }
 .sesion .enlace { color: var(--texto-suave); }
 
-/* ── Biblioteca ── */
-#pantalla-biblioteca { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+/* ── Barra y pestañas ── */
 .barra {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 0 20px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 16px 20px 8px; max-width: 1400px; margin: 0 auto; flex-wrap: wrap;
 }
+.pestanas { display: flex; gap: 6px; order: 3; width: 100%; }
+.pestana {
+  background: none; border: none; color: var(--texto-suave); font-size: 15px;
+  font-weight: 600; padding: 6px 10px 6px 0; cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.pestana.activa { color: var(--texto); border-bottom-color: var(--acento); }
+@media (min-width: 700px) {
+  .pestanas { order: 0; width: auto; flex: 1; margin-left: 24px; }
+}
+
+/* ── Biblioteca / Explorar ── */
+.contenido { padding: 8px 20px 40px; max-width: 1400px; margin: 0 auto; }
 .perfil-activo { color: var(--texto-suave); font-size: 14px; }
 h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 
@@ -105,6 +117,52 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 .card .progreso > div { height: 100%; background: var(--acento); }
 
 .vacio { color: var(--texto-suave); text-align: center; padding: 40px 16px; line-height: 1.6; }
+
+.buscador {
+  width: 100%; background: var(--tarjeta); border: 1px solid #333; border-radius: 6px;
+  color: var(--texto); font-size: 16px; padding: 12px 14px; outline: none; margin-top: 8px;
+}
+.buscador:focus { border-color: var(--texto-suave); }
+.card .badge-tengo {
+  position: absolute; top: 6px; left: 6px; background: var(--acento); color: #fff;
+  font-size: 10px; font-weight: 700; border-radius: 3px; padding: 2px 6px;
+}
+.card .nota {
+  position: absolute; bottom: 6px; right: 6px; background: rgba(0,0,0,.75);
+  color: #ffd54f; font-size: 11px; font-weight: 700; border-radius: 3px; padding: 2px 5px;
+}
+
+/* ── Ficha ── */
+#pantalla-ficha { position: relative; min-height: 100vh; }
+.ficha-fondo {
+  position: absolute; top: 0; left: 0; right: 0; height: 420px;
+  background-size: cover; background-position: center top; opacity: .35;
+  mask-image: linear-gradient(#000 40%, transparent);
+  -webkit-mask-image: linear-gradient(#000 40%, transparent);
+}
+.ficha { position: relative; }
+.volver { margin: 8px 0 16px; color: var(--texto-suave); text-decoration: none; font-size: 15px; }
+.ficha-cabecera { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; }
+.ficha-poster { width: 160px; aspect-ratio: 2/3; object-fit: cover; border-radius: 8px; background: var(--tarjeta); }
+.ficha-datos { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.ficha-datos h1 { font-size: 28px; line-height: 1.15; }
+.ficha-meta { color: var(--texto-suave); font-size: 14px; line-height: 1.5; }
+.ficha-tagline { font-style: italic; color: #ccc; font-size: 14px; }
+.ficha-tagline:empty, .ficha-estado:empty, .ficha-meta:empty { display: none; }
+.ficha-acciones { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.ficha-acciones .btn-principal { margin-top: 0; padding: 11px 22px; }
+.btn-secundario {
+  background: rgba(255,255,255,.12); color: #fff; border-radius: 6px; font-size: 15px;
+  font-weight: 600; padding: 11px 18px; text-decoration: none;
+}
+.ficha-estado { color: var(--texto-suave); font-size: 13px; }
+.ficha-sinopsis { margin: 22px 0 10px; line-height: 1.6; max-width: 760px; color: #ddd; }
+.reparto .actor { flex: 0 0 92px; text-align: center; font-size: 12px; color: var(--texto-suave); }
+.reparto .actor img, .reparto .actor .sin-foto {
+  width: 92px; height: 92px; border-radius: 50%; object-fit: cover;
+  background: var(--tarjeta); display: block; margin-bottom: 6px;
+}
+.reparto .actor strong { display: block; color: var(--texto); font-weight: 600; }
 
 /* ── Player ── */
 #pantalla-player {
