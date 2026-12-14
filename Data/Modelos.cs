@@ -45,3 +45,7 @@ public record ResenaDto(double? Rating, string? Text);
 
 // POST /api/requests: la película pedida y un comentario opcional.
 public record PedidoDto(int TmdbId, string? Note);
+
+// POST /api/admin/scenes: un corte de escena, en segundos reales dentro de la
+// película (el cliente ya suma el offset del stream HLS).
+public record EscenaDto(int TmdbId, double In, double Out);

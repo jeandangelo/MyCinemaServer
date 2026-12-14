@@ -53,6 +53,12 @@ Documentos clave:
   `Resena`. Todas se muestran a todos en la ficha. Los invitados piden
   películas que no están (`Pedido`); el admin los ve en "Agregar" y se marcan
   como cumplidos solos al vincular el archivo de esa película.
+- **14-dic-2026 — Cortar escenas desde la web**: botón ✂ en el reproductor
+  (1er toque = inicio, 2º = corte; teclas I / O), solo admin. Guarda la
+  escena en el banco de escenas de CineReel con el mismo formato que la tecla
+  `[O]` de la app WPF (sin etiquetas: se etiqueta en el Etiquetador).
+  `Escenas/BancoEscenas.cs` + `POST /api/admin/scenes`. Ver "Fuera del
+  SQLite" en `SCHEMA_DB.md`.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.
@@ -138,6 +144,8 @@ Cuando se haga, ojo con esto:
   `Autenticacion` (middleware de sesión, endpoints /api/auth, rate limit).
 - `Catalogo/Tmdb.cs` — ÚNICO punto de contacto con TMDB (proxy + caché +
   modelos slim). `Tmdb:BaseUrl` existe solo para probar contra un TMDB falso.
+- `Escenas/BancoEscenas.cs` — ÚNICA escritura en el banco de escenas
+  (espejo de `AddSceneAsync` de SceneBankService.cs en MyCinema).
 - `appsettings.json` — TODA ruta/puerto (DbPath, PeliculasRoot, FfmpegPath,
   urls). NUNCA hardcodear.
 
@@ -145,7 +153,8 @@ Cuando se haga, ojo con esto:
 1. **Frontera de escritura**: el servidor escribe SOLO progreso
    (POST /api/progress), vínculos de archivo (v4, /api/admin/link|unlink) y
    la reseña del dueño (v5, /api/reviews), todo solo como admin. Ampliarla = subir versión del
-   contrato en SCHEMA_DB.md.
+   contrato en SCHEMA_DB.md. Fuera del SQLite, el admin además AGREGA
+   escenas al banco de CineReel (/api/admin/scenes); nunca edita ni borra.
 2. `PasswordHash`/`PasswordSalt` se leen SOLO en `VerificarPerfilAsync`
    (contrato v3) y jamás viajan por la API.
 6. Un invitado nunca escribe en la base de MyCinema: su progreso, reseñas y

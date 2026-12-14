@@ -251,6 +251,14 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
   width: 40px; height: 40px; border-radius: 50%;
   font-size: 18px; cursor: pointer; flex-shrink: 0;
 }
+.player-acciones { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+#btn-escena {
+  background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.35);
+  height: 40px; padding: 0 14px; border-radius: 20px;
+  font-size: 14px; cursor: pointer; white-space: nowrap;
+}
+/* Con el inicio marcado el botón se enciende: falta el segundo toque. */
+#btn-escena.marcando { background: var(--acento); border-color: var(--acento); }
 #titulo-player { font-size: 15px; font-weight: 600; text-shadow: 0 1px 4px #000; }
 #aviso-player {
   position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%);

@@ -708,7 +708,79 @@ function reproducir(peli) {
 
   video.play().catch(() => { /* el gesto del usuario ya cuenta como interacción */ });
   timerProgreso = setInterval(() => reportarProgreso(), 30000);
+
+  // Cortar escenas es cosa del dueño: el banco de escenas es suyo.
+  inicioEscena = null;
+  actualizarBotonEscena();
+  $("btn-escena").hidden = !usuarioActual?.esAdmin;
 }
+
+// ── Cortar escenas ──
+// Lo mismo que [I] y [O] en el reproductor de la app WPF: dos marcas y la
+// escena queda guardada en el banco de escenas, sin etiquetas. Se etiqueta
+// después, en el Etiquetador de la app de escritorio. Aquí no hay ventana
+// de etiquetado a propósito: cortar no debe sacarte de la película.
+let inicioEscena = null;   // segundo real del inicio marcado (null = sin marcar)
+
+// "1:02:03" / "4:05": para los avisos.
+function reloj(seg) {
+  const s = Math.floor(seg), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+function actualizarBotonEscena() {
+  const b = $("btn-escena");
+  b.classList.toggle("marcando", inicioEscena !== null);
+  b.textContent = inicioEscena === null ? "✂ Inicio" : `✂ Cortar (desde ${reloj(inicioEscena)})`;
+}
+
+function marcarInicioEscena() {
+  inicioEscena = segundoActual();
+  actualizarBotonEscena();
+  avisar(`Inicio marcado en ${reloj(inicioEscena)}. Vuelve a tocar ✂ al final de la escena.`);
+}
+
+async function cortarEscena() {
+  if (!peliActual) return;
+  if (inicioEscena === null) { avisar("Primero marca el inicio de la escena."); return; }
+  const fin = segundoActual();
+  if (fin <= inicioEscena) {
+    // Pasa si retrocediste después de marcar: se empieza de nuevo.
+    inicioEscena = null;
+    actualizarBotonEscena();
+    avisar("El final quedó antes del inicio. Vuelve a marcar el inicio.");
+    return;
+  }
+  const cuerpo = { tmdbId: peliActual.tmdbId, in: inicioEscena, out: fin };
+  // Igual que en la app: el inicio se consume aunque el guardado falle.
+  inicioEscena = null;
+  actualizarBotonEscena();
+  try {
+    const r = await api("/api/admin/scenes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    });
+    const datos = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(datos.error || datos.detail || datos.title || `error ${r.status}`);
+    avisar(`✅ Escena ${datos.id} guardada (${reloj(cuerpo.in)} → ${reloj(cuerpo.out)})`);
+  } catch (e) {
+    avisar(`⚠ No se pudo guardar la escena: ${e.message}`, 8000);
+  }
+}
+
+$("btn-escena").onclick = () => (inicioEscena === null ? marcarInicioEscena() : cortarEscena());
+
+// Teclado (PC o TV con teclado): I marca el inicio, O corta. Mismas teclas
+// que la app WPF.
+document.addEventListener("keydown", (e) => {
+  if (pantallaActual !== "player" || !usuarioActual?.esAdmin) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "i") { marcarInicioEscena(); e.preventDefault(); }
+  else if (k === "o") { cortarEscena(); e.preventDefault(); }
+});
 
 // Los navegadores solo entienden WebVTT en un <track>; el servidor convierte
 // el .srt (o la pista incrustada) al vuelo. Si la película no tiene subtítulos

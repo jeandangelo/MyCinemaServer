@@ -165,7 +165,12 @@
          quedaban uno encima del otro. -->
     <div class="player-superior">
       <span id="titulo-player"></span>
-      <button id="btn-cerrar" title="Cerrar y guardar">✕</button>
+      <!-- Cortar escena (solo admin): 1er toque marca el inicio, 2º guarda
+           el corte en el banco de escenas de MyCinema. Teclas I / O. -->
+      <div class="player-acciones">
+        <button id="btn-escena" hidden title="Cortar escena (I / O)">✂ Inicio</button>
+        <button id="btn-cerrar" title="Cerrar y guardar">✕</button>
+      </div>
     </div>
     <div id="aviso-player" hidden></div>
   </section>
