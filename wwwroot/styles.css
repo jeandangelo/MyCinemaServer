@@ -258,7 +258,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
   pointer-events: none;
 }
 .player-superior > * { pointer-events: auto; }
-#btn-cerrar {
+#btn-cerrar, #btn-pantalla-completa {
   background: rgba(0,0,0,.6); color: #fff; border: none;
   width: 40px; height: 40px; border-radius: 50%;
   font-size: 18px; cursor: pointer; flex-shrink: 0;
@@ -294,3 +294,10 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
   padding: 0 8%;
 }
 #subtitulo-propio:empty { display: none; }
+
+/* El reproductor en pantalla completa propia (PS4): ocupa todo y el video se
+   ajusta adentro, con los subtítulos de la página encima. */
+#pantalla-player:-webkit-full-screen { width: 100%; height: 100%; }
+#pantalla-player:fullscreen { width: 100%; height: 100%; }
+#pantalla-player:-webkit-full-screen video { width: 100%; height: 100%; }
+#pantalla-player:fullscreen video { width: 100%; height: 100%; }

@@ -76,7 +76,8 @@ Documentos clave:
   rutas de video/subtítulos aceptan en `?k=`; la lista HLS se lo agrega a cada
   segmento. `/api/diag` deja en el log lo que el aparato dice poder reproducir.
   La PS4 tampoco dibuja `<track>`: con UA "PlayStation" la página baja el VTT y
-  pinta el texto en `#subtitulo-propio` (no se ve en la pantalla completa nativa).
+  pinta el texto en `#subtitulo-propio` (no se ve en la pantalla completa nativa;
+  por eso en la PS4 hay un botón ⛶ que pone en pantalla completa TODO el reproductor).
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.

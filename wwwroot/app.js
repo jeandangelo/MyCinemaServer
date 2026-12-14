@@ -1020,6 +1020,7 @@ async function cerrarPlayer(opciones = {}) {
   baseOffset = 0;
   cuesPropios = [];
   textoSubtitulo.textContent = "";
+  if (enPantallaCompleta()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
 
   // Volver a donde estaba (la ficha, la biblioteca o explorar).
   mostrar(pantallaTrasPlayer);      // salida inmediata
@@ -1031,6 +1032,25 @@ async function cerrarPlayer(opciones = {}) {
 }
 
 $("btn-cerrar").onclick = () => cerrarPlayer();
+
+// Pantalla completa del contenedor, no del <video>: así los subtítulos que
+// pinta la página siguen encima (PS4). Con prefijo webkit para WebKit viejo.
+const botonPantallaCompleta = $("btn-pantalla-completa");
+const pantallaPlayer = $("pantalla-player");
+const enPantallaCompleta = () => document.fullscreenElement || document.webkitFullscreenElement;
+const puedePantallaCompleta = !!(pantallaPlayer.requestFullscreen || pantallaPlayer.webkitRequestFullscreen);
+botonPantallaCompleta.hidden = !(SUBTITULOS_PROPIOS && puedePantallaCompleta);
+botonPantallaCompleta.onclick = () => {
+  try {
+    if (enPantallaCompleta()) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      const pedir = pantallaPlayer.requestFullscreen || pantallaPlayer.webkitRequestFullscreen;
+      const r = pedir.call(pantallaPlayer);
+      if (r && r.catch) r.catch((e) => diagnosticar(`pantalla completa rechazada: ${e && e.name}`));
+    }
+  } catch (e) { diagnosticar(`pantalla completa falló: ${e && e.name}`); }
+};
 // ── Recuperación de posición tras una recarga del recurso ──────────────────
 //
 // Cuando la red se corta a mitad de película, el navegador puede REEMPEZAR el
