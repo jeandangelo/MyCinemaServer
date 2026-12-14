@@ -380,4 +380,14 @@ public class BibliotecaDb
         await cmd.ExecuteNonQueryAsync();
         return true;
     });
+
+    // Foto elegida en la app de escritorio (ruta local; puede ser NULL).
+    public Task<string?> GetAvatarPerfilAsync(int perfilId) => ReintentarAsync<string?>(async () =>
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT AvatarPath FROM UserProfile WHERE Id = @id";
+        cmd.Parameters.AddWithValue("@id", perfilId);
+        return await cmd.ExecuteScalarAsync() as string;
+    });
 }

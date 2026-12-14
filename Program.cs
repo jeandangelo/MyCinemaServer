@@ -17,6 +17,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
 builder.Services.AddSingleton<BibliotecaDb>();
 builder.Services.AddSingleton<ServidorDb>();
+builder.Services.AddSingleton<Avatares>();
+builder.Services.AddSingleton<Reproducciones>();
 builder.Services.AddLimiteLogin();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<Tmdb>();
@@ -25,6 +27,7 @@ var app = builder.Build();
 var config = app.Configuration;
 var db = app.Services.GetRequiredService<BibliotecaDb>();
 var servidorDb = app.Services.GetRequiredService<ServidorDb>();
+var reproducciones = app.Services.GetRequiredService<Reproducciones>();
 
 // Sin la DB no hay nada que servir: error claro al arrancar, no al primer request.
 if (!File.Exists(db.DbPath))
@@ -194,16 +197,20 @@ app.MapGet("/api/reviews/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
 
     var dueno = await db.GetResenaDuenoAsync(tmdbId);
     if (dueno is { } d)
+    {
+        var cuenta = await servidorDb.DuenoAsync();
         lista.Add(new
         {
-            username = await servidorDb.NombreDuenoAsync() ?? "Dueño",
+            userId = cuenta?.Id,
+            username = cuenta?.Username ?? "Dueño",
             rating = d.Nota, text = d.Texto, isOwner = true, mine = yo.EsAdmin,
         });
+    }
 
     foreach (var r in await servidorDb.GetResenasAsync(tmdbId))
         lista.Add(new
         {
-            username = r.Username, rating = r.Nota, text = r.Texto,
+            userId = (int?)r.UsuarioId, username = r.Username, rating = r.Nota, text = r.Texto,
             isOwner = false, mine = r.UsuarioId == yo.Id,
         });
 
@@ -397,10 +404,89 @@ app.MapGet("/api/catalog/movie/{tmdbId:int}", async (int tmdbId, Tmdb tmdb, Http
     });
 });
 
+// ── Película en uso: una persona a la vez ────────────────────────────────
+// El reproductor llama a /start al abrir y cada 15 s (latido). Si otra persona
+// la está viendo responde 409 con su nombre e id (para mostrar su foto).
+
+IResult EnUso(Reproducciones.Ocupante o) => Results.Json(
+    new { error = $"{o.Username} está viendo esta película.", username = o.Username, userId = o.UsuarioId },
+    statusCode: StatusCodes.Status409Conflict);
+
+app.MapPost("/api/playback/{tmdbId:int}/start", (int tmdbId, HttpContext ctx) =>
+{
+    var u = ctx.Usuario();
+    return reproducciones.Tomar(tmdbId, u.Id, u.Username) is { } otro ? EnUso(otro) : Results.NoContent();
+});
+
+// POST y no DELETE: al cerrar la pestaña se manda con sendBeacon, que solo hace POST.
+app.MapPost("/api/playback/{tmdbId:int}/stop", (int tmdbId, HttpContext ctx) =>
+{
+    reproducciones.Soltar(tmdbId, ctx.Usuario().Id);
+    return Results.NoContent();
+});
+
+// ── Fotos de perfil ─────────────────────────────────────────────────────
+
+// Cuerpo = la imagen tal cual (no multipart): el cliente manda el File con su
+// tipo. Se limita el tamaño ANTES de leer todo y se valida por contenido.
+app.MapPost("/api/me/avatar", async (HttpContext ctx, Avatares avatares) =>
+{
+    if (ctx.Request.ContentLength is > Avatares.TamanoMaximo)
+        return Results.BadRequest(new { error = "La foto pesa más de 3 MB." });
+
+    using var ms = new MemoryStream();
+    var buffer = new byte[81920];
+    int leidos;
+    while ((leidos = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
+    {
+        if (ms.Length + leidos > Avatares.TamanoMaximo)
+            return Results.BadRequest(new { error = "La foto pesa más de 3 MB." });
+        ms.Write(buffer, 0, leidos);
+    }
+
+    var datos = ms.ToArray();
+    var ext = Avatares.TipoReal(datos);
+    if (ext is null) return Results.BadRequest(new { error = "Solo fotos JPG, PNG o WebP." });
+
+    await avatares.GuardarAsync(ctx.Usuario().Id, datos, ext);
+    return Results.NoContent();
+});
+
+app.MapDelete("/api/me/avatar", (HttpContext ctx, Avatares avatares) =>
+{
+    avatares.Borrar(ctx.Usuario().Id);
+    return Results.NoContent();
+});
+
+// Cualquiera con sesión puede ver la foto de cualquiera (aparece en reseñas,
+// pedidos y en el aviso de película en uso). 404 = sin foto: el cliente pone
+// la inicial del nombre.
+app.MapGet("/api/users/{id:int}/avatar", async (int id, Avatares avatares) =>
+{
+    var propia = avatares.RutaDe(id);
+    if (propia is not null) return Results.File(propia, Avatares.ContentType(propia));
+
+    // Dueño sin foto subida desde la web: la de la app de escritorio, si
+    // existe y es una imagen de verdad.
+    if (await servidorDb.PerfilIdDeAsync(id) is { } perfilId
+        && await db.GetAvatarPerfilAsync(perfilId) is { Length: > 0 } ruta
+        && File.Exists(ruta))
+    {
+        var cabecera = new byte[12];
+        await using (var f = File.OpenRead(ruta)) await f.ReadAsync(cabecera);
+        if (Avatares.TipoReal(cabecera) is { } ext)
+            return Results.File(ruta, Avatares.ContentType("x" + ext));
+    }
+    return Results.NotFound();
+});
+
 // Streaming. `t` = segundo inicial (solo tiene efecto en remux; el MP4
 // directo hace seek con range requests del propio navegador).
 app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext ctx) =>
 {
+    // El bloqueo también se aplica aquí, no solo en el cliente: quien se
+    // salte la pantalla de aviso igual recibe 409.
+    if (reproducciones.OcupadaPorOtro(tmdbId, ctx.Usuario().Id) is { } otro) return EnUso(otro);
     var ruta = await db.GetRutaArchivoAsync(tmdbId);
     if (ruta is null)
         return Results.NotFound("Esta película no tiene archivo vinculado.");
@@ -451,8 +537,11 @@ app.MapGet("/api/subtitles/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
 // transcodificando una película que ya nadie mira: ocupa disco y compite por la
 // unidad rclone con la siguiente que se abra. El cliente lo llama con
 // keepalive para que sobreviva a la navegación.
-app.MapDelete("/api/hls/{tmdbId:int}", (int tmdbId) =>
+app.MapDelete("/api/hls/{tmdbId:int}", (int tmdbId, HttpContext ctx) =>
 {
+    // Solo quien la está viendo puede cerrar la conversión: si no, alguien
+    // bloqueado podría cortarle la película al otro.
+    if (reproducciones.OcupadaPorOtro(tmdbId, ctx.Usuario().Id) is not null) return Results.NoContent();
     hls.Cerrar(tmdbId);
     return Results.NoContent();
 });
@@ -466,6 +555,9 @@ app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo,
     // Path traversal: el nombre viene del cliente y se usa para abrir un
     // archivo. Se valida contra el formato exacto que genera ffmpeg.
     if (!Hls.NombreValido(archivo)) return Results.BadRequest("nombre de segmento inválido");
+
+    if (archivo == "playlist.m3u8" && reproducciones.OcupadaPorOtro(tmdbId, ctx.Usuario().Id) is { } otro)
+        return EnUso(otro);
 
     var carpeta = hls.CarpetaDe(tmdbId);
 
