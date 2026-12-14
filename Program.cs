@@ -451,6 +451,19 @@ IResult EnUso(Reproducciones.Ocupante o) => Results.Json(
     new { error = $"{o.Username} está viendo esta película.", username = o.Username, userId = o.UsuarioId },
     statusCode: StatusCodes.Status409Conflict);
 
+// Diagnóstico del reproductor: el cliente cuenta qué sabe reproducir el
+// aparato y qué error dio el video. Sirve para aparatos que no tienen
+// consola de desarrollador a mano (PS4, teles). Solo se registra en el log.
+app.MapPost("/api/diag", async (HttpContext ctx) =>
+{
+    using var lector = new StreamReader(ctx.Request.Body);
+    var texto = await lector.ReadToEndAsync();
+    if (texto.Length > 2000) texto = texto[..2000];
+    app.Logger.LogInformation("Diagnóstico de {Usuario}: {Texto} | {Agente}",
+        ctx.Usuario().Username, texto, ctx.Request.Headers.UserAgent.ToString());
+    return Results.NoContent();
+});
+
 app.MapPost("/api/playback/{tmdbId:int}/start", (int tmdbId, HttpContext ctx) =>
 {
     var u = ctx.Usuario();
@@ -544,6 +557,14 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
     // no decodifica.
     var info = await Video.AnalizarAsync(ffprobePath, ruta, app.Logger, ctx.RequestAborted);
     var estrategia = Video.Decidir(ruta, info);
+
+    // Rastro para diagnosticar aparatos nuevos (PS4, teles): solo el primer
+    // pedido de cada reproducción, no cada trozo de rango.
+    var rango = ctx.Request.Headers.Range.ToString();
+    if (string.IsNullOrEmpty(rango) || rango == "bytes=0-")
+        app.Logger.LogInformation("Stream {Id} → {Estrategia} ({Video}/{Audio} {Ancho}x{Alto}) para {Usuario} desde {Agente}",
+            tmdbId, estrategia, info?.VideoCodec, info?.AudioCodec, info?.Ancho, info?.Alto,
+            ctx.Usuario().Username, ctx.Request.Headers.UserAgent.ToString());
 
     // Solo la vía directa conserva el seek libre del navegador (range requests).
     // Todo lo que pasa por ffmpeg se genera al vuelo y únicamente admite

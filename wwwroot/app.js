@@ -796,7 +796,9 @@ function abrirReproductor(peli) {
     if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
   }
 
-  video.play().catch(() => { /* el gesto del usuario ya cuenta como interacción */ });
+  diagnosticoReproduciendo = false;
+  diagnosticar(`abrir ${peli.tmdbId} ${peli.requiereRemux ? "HLS" : "directo"}`);
+  video.play().catch((err) => diagnosticar(`play() rechazado: ${err && err.name}`));
   timerProgreso = setInterval(() => reportarProgreso(), 30000);
 
   // Cortar escenas es cosa del dueño: el banco de escenas es suyo.
@@ -1020,7 +1022,19 @@ video.addEventListener("error", () => {
   // distinguir un problema de red de uno de formato.
   avisar(`[${codigo}] ${detalle}`, 10000);
   console.error("video error", codigo, e && e.message, video.currentSrc);
+  diagnosticar(`error ${codigo} ${(e && e.message) || ""} en ${video.currentSrc}`);
 });
+
+// Cuenta al servidor qué formatos acepta este aparato y qué pasó. En la PS4
+// o una tele no hay consola de desarrollador: esto queda en el log del PC.
+function diagnosticar(evento) {
+  const puede = (t) => { try { return video.canPlayType(t) || "no"; } catch (_) { return "?"; } };
+  const texto = `${evento} | mp4 h264: ${puede('video/mp4; codecs="avc1.640028, mp4a.40.2"')}` +
+    ` | hls: ${puede("application/vnd.apple.mpegurl")} | MSE: ${typeof window.MediaSource !== "undefined"}`;
+  fetch("/api/diag", { method: "POST", body: texto, credentials: "same-origin" }).catch(() => {});
+}
+let diagnosticoReproduciendo = false;
+video.addEventListener("playing", () => { if (!diagnosticoReproduciendo) { diagnosticoReproduciendo = true; diagnosticar("reproduciendo"); } });
 
 // Quedarse sin buffer NO es un error: el reproductor espera y suele
 // recuperarse solo. Pero avisar en cada ocurrencia era ruido — "waiting" salta
