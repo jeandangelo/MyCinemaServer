@@ -31,8 +31,8 @@ Documentos clave:
   SameSite=Strict, token guardado como SHA-256, revocable; 10 intentos/min por
   IP en login/registro. Todo `/api/*` exige sesión salvo `/api/auth/*`
   (`Auth/Autenticacion.cs`). `/api/profiles` se eliminó (exponía los nombres).
-  Limitación conocida: la sesión HLS es por película, no por usuario; dos
-  personas viendo la MISMA película transcodificada a la vez se pisan.
+  (La colisión de dos sesiones HLS de la misma película quedó resuelta el
+  14-dic por el bloqueo de "una persona por película".)
 - **13-dic-2026 — Catálogo TMDB ("Explorar")**: populares, en cines, mejor
   valoradas, próximamente, búsqueda y ficha de CUALQUIER película (reparto,
   dirección, tráiler, recomendaciones), marcando las que están en la
@@ -59,6 +59,15 @@ Documentos clave:
   `[O]` de la app WPF (sin etiquetas: se etiqueta en el Etiquetador).
   `Escenas/BancoEscenas.cs` + `POST /api/admin/scenes`. Ver "Fuera del
   SQLite" en `SCHEMA_DB.md`.
+- **14-dic-2026 — Una persona por película + fotos de perfil**: decisión de
+  Jean: NO se ve la misma película a la vez. `Streaming/Reproducciones.cs`
+  (en memoria) registra quién la tiene; el reproductor manda latido cada 15 s
+  y se libera sola a los 45 s sin latido. Un segundo usuario recibe 409 con
+  nombre e id (en /start, /api/stream y la playlist HLS) y ve un aviso con su
+  foto. El mismo usuario en dos aparatos sí puede. Esto también resuelve que
+  dos sesiones HLS de la misma película se pisaran. Fotos: `Data/Avatares.cs`,
+  archivos en `avatars/` junto a MyCinemaServer.db, tipo validado por bytes
+  (JPG/PNG/WebP, 3 MB); el dueño sin foto web usa UserProfile.AvatarPath.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.

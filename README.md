@@ -92,6 +92,11 @@ POST /api/requests            { tmdbId, note? } pedir una película (invitados)
 GET  /api/requests            tus pedidos y su estado
 GET  /api/requests/{id}       tu pedido de esa película (204 si no hay)
 DELETE /api/requests/{id}     cancelar un pedido pendiente
+POST /api/playback/{id}/start tomar la película / latido (409 si la ve otra persona)
+POST /api/playback/{id}/stop  soltarla al cerrar el reproductor
+POST /api/me/avatar           cuerpo = la imagen (JPG/PNG/WebP, máx. 3 MB)
+DELETE /api/me/avatar         quitar tu foto
+GET  /api/users/{id}/avatar   foto de un usuario (404 = sin foto)
 GET  /api/admin/requests      pedidos de todos (solo admin)
 POST /api/admin/requests/{n}/reject  rechazar un pedido (solo admin)
 ```

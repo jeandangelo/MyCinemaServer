@@ -96,8 +96,62 @@ function mostrarAcceso() {
   mostrar("acceso");
 }
 
+// Foto de perfil o, si no hay, la inicial del nombre en un círculo. La URL
+// lleva ?v= para que al cambiar la foto no se vea la anterior desde caché.
+let versionFotos = Date.now();
+function avatar(userId, username, tamano = 32) {
+  const inicial = el("span", { class: "avatar-circulo", text: (username || "?").charAt(0).toUpperCase() });
+  inicial.style.cssText = `width:${tamano}px;height:${tamano}px;font-size:${Math.round(tamano * 0.45)}px`;
+  if (!userId) return inicial;
+  const img = el("img", { class: "avatar-circulo", alt: "", src: `/api/users/${userId}/avatar?v=${versionFotos}` });
+  img.style.cssText = `width:${tamano}px;height:${tamano}px`;
+  img.onerror = () => img.replaceWith(inicial); // 404 = sin foto
+  return img;
+}
+
+function pintarMiFoto() {
+  $("btn-mi-foto").replaceChildren(avatar(usuarioActual.id, usuarioActual.username, 30));
+}
+
+$("btn-mi-foto").onclick = () => {
+  $("foto-actual").replaceChildren(avatar(usuarioActual.id, usuarioActual.username, 96));
+  $("estado-foto").textContent = "";
+  $("panel-foto").hidden = false;
+};
+$("btn-cerrar-foto").onclick = () => { $("panel-foto").hidden = true; };
+$("btn-cambiar-foto").onclick = () => $("input-foto").click();
+
+$("input-foto").onchange = async (e) => {
+  const archivo = e.target.files[0];
+  e.target.value = "";
+  if (!archivo) return;
+  $("estado-foto").textContent = "Subiendo…";
+  let r;
+  try {
+    r = await api("/api/me/avatar", { method: "POST", headers: { "Content-Type": archivo.type }, body: archivo });
+  } catch { return; }
+  if (!r.ok) {
+    const c = await r.json().catch(() => ({}));
+    $("estado-foto").textContent = c.error || "No se pudo subir la foto.";
+    return;
+  }
+  versionFotos = Date.now();
+  $("foto-actual").replaceChildren(avatar(usuarioActual.id, usuarioActual.username, 96));
+  pintarMiFoto();
+  $("estado-foto").textContent = "Foto actualizada.";
+};
+
+$("btn-quitar-foto").onclick = async () => {
+  try { await api("/api/me/avatar", { method: "DELETE" }); } catch { return; }
+  versionFotos = Date.now();
+  $("foto-actual").replaceChildren(avatar(usuarioActual.id, usuarioActual.username, 96));
+  pintarMiFoto();
+  $("estado-foto").textContent = "Foto quitada.";
+};
+
 function entrar(usuario) {
   usuarioActual = usuario;
+  pintarMiFoto();
   $("seccion-mis-pedidos").hidden = true;
   $("perfil-activo").textContent = usuario.username;
   // La pestaña es solo comodidad: el servidor rechaza /api/admin/* (403) a
@@ -214,7 +268,8 @@ async function cargarResenas(tmdbId) {
     $("btn-borrar-resena").hidden = false;
   }
   $("lista-resenas").replaceChildren(...lista.map((r) => el("div", { class: "resena" },
-    el("div", {},
+    el("div", { class: "resena-cabecera" },
+      avatar(r.userId, r.username, 28),
       el("span", { class: "autor", text: r.username },
         r.isOwner ? el("span", { class: "etiqueta", text: "dueño" }) : null,
         r.mine ? el("span", { class: "etiqueta", text: "(tú)" }) : null),
@@ -670,7 +725,32 @@ function avisar(texto, ms = 4000) {
   setTimeout(() => (aviso.hidden = true), ms);
 }
 
-function reproducir(peli) {
+// ── Una persona por película ──
+// Antes de abrir el reproductor se "toma" la película. Si la tiene otra
+// persona, se muestra quién y no se abre nada. Mientras se ve, un latido cada
+// 15 s la mantiene tomada; si el latido se corta, el servidor la libera solo.
+let timerLatido = null;
+
+function mostrarEnUso(info) {
+  $("en-uso-avatar").replaceChildren(avatar(info.userId, info.username, 88));
+  $("en-uso-texto").replaceChildren(el("strong", { text: info.username }), " está viendo esta película ahora.");
+  $("aviso-en-uso").hidden = false;
+}
+$("btn-en-uso-ok").onclick = () => { $("aviso-en-uso").hidden = true; };
+
+async function reproducir(peli) {
+  let r;
+  try { r = await api(`/api/playback/${peli.tmdbId}/start`, { method: "POST" }); } catch { return; }
+  if (r.status === 409) return mostrarEnUso(await r.json());
+
+  clearInterval(timerLatido);
+  timerLatido = setInterval(() => {
+    if (peliActual) fetch(`/api/playback/${peliActual.tmdbId}/start`, { method: "POST" }).catch(() => {});
+  }, 15000);
+  abrirReproductor(peli);
+}
+
+function abrirReproductor(peli) {
   peliActual = peli;
   const reanudarDesde = peli.progressSeconds > 5 ? peli.progressSeconds : 0;
 
@@ -843,6 +923,8 @@ async function reportarProgreso(opciones = {}) {
 async function cerrarPlayer(opciones = {}) {
   clearInterval(timerProgreso);
   timerProgreso = null;
+  clearInterval(timerLatido);
+  timerLatido = null;
 
   // El guardado se DISPARA pero no se espera: antes había un await aquí y con
   // el servidor ocupado transcodificando la petición tardaba, dejando la app
@@ -861,6 +943,8 @@ async function cerrarPlayer(opciones = {}) {
   const id = peliActual?.tmdbId;
   if (id) {
     fetch(`/api/hls/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+    // Liberar la película: quien estaba esperando ya puede verla.
+    fetch(`/api/playback/${id}/stop`, { method: "POST", keepalive: true }).catch(() => {});
   }
 
   video.pause();
@@ -954,6 +1038,8 @@ video.addEventListener("canplay", cancelarEspera);
 
 // Si cierran la pestaña con el player abierto, no se pierde la sesión.
 window.addEventListener("pagehide", () => {
+  // Soltar la película para que otro pueda verla sin esperar los 45 s.
+  if (peliActual && navigator.sendBeacon) navigator.sendBeacon(`/api/playback/${peliActual.tmdbId}/stop`);
   if (peliActual && segundoActual() > 5) reportarProgreso({ beacon: true });
 });
 

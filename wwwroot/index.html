@@ -37,6 +37,7 @@
       <button id="tab-agregar" class="pestana" hidden>Agregar</button>
     </nav>
     <span class="sesion">
+      <button id="btn-mi-foto" class="btn-avatar" title="Tu foto de perfil"></button>
       <span id="perfil-activo" class="perfil-activo"></span>
       <button id="btn-salir" class="enlace">Salir</button>
     </span>
@@ -156,6 +157,31 @@
       </div>
     </div>
   </section>
+
+  <!-- Aviso: otra persona está viendo esta película (una a la vez) -->
+  <div id="aviso-en-uso" class="panel-vincular" hidden>
+    <div class="panel-caja aviso-en-uso">
+      <div id="en-uso-avatar"></div>
+      <p id="en-uso-texto"></p>
+      <p class="ficha-meta">Podrás verla cuando termine o cierre el reproductor.</p>
+      <button id="btn-en-uso-ok" class="btn-principal">Entendido</button>
+    </div>
+  </div>
+
+  <!-- Tu foto de perfil -->
+  <div id="panel-foto" class="panel-vincular" hidden>
+    <div class="panel-caja aviso-en-uso">
+      <div id="foto-actual"></div>
+      <p class="ficha-meta">JPG, PNG o WebP de hasta 3 MB. La ven los demás en tus reseñas y si estás viendo una película que otro quiere ver.</p>
+      <input id="input-foto" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <div class="ficha-acciones centrado">
+        <button id="btn-cambiar-foto" class="btn-chico principal">Cambiar foto</button>
+        <button id="btn-quitar-foto" class="btn-chico">Quitar foto</button>
+        <button id="btn-cerrar-foto" class="btn-chico">Cerrar</button>
+      </div>
+      <p id="estado-foto" class="ficha-estado"></p>
+    </div>
+  </div>
 
   <!-- Player a pantalla completa -->
   <section id="pantalla-player" hidden>

@@ -175,6 +175,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 .form-resena textarea { resize: vertical; min-height: 70px; }
 .lista-resenas { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
 .resena { background: var(--tarjeta); border-radius: 6px; padding: 12px 14px; }
+.resena-cabecera { display: flex; align-items: center; gap: 8px; }
 .resena .autor { font-weight: 600; font-size: 14px; }
 .resena .autor .etiqueta { color: var(--texto-suave); font-weight: 400; font-size: 12px; margin-left: 6px; }
 .resena .estrellas { color: #ffd54f; margin-left: 8px; font-size: 14px; }
@@ -192,6 +193,17 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 .pedido .estado-pendiente { color: #ffb74d; }
 .pedido .estado-agregada { color: #81c784; }
 .pedido .estado-rechazada { color: #e57373; }
+
+/* ── Avatares ── */
+.avatar-circulo {
+  border-radius: 50%; object-fit: cover; background: #333; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+  flex-shrink: 0;
+}
+.btn-avatar { background: none; border: none; padding: 0; cursor: pointer; display: flex; }
+.aviso-en-uso { max-width: 380px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 12vh; }
+.aviso-en-uso #en-uso-texto { font-size: 18px; }
+.ficha-acciones.centrado { justify-content: center; }
 
 /* ── Ficha ── */
 #pantalla-ficha { position: relative; min-height: 100vh; }
