@@ -5,6 +5,7 @@ using MyCinemaServer.Auth;
 using MyCinemaServer.Biblioteca;
 using MyCinemaServer.Catalogo;
 using MyCinemaServer.Data;
+using MyCinemaServer.Escenas;
 using MyCinemaServer.Streaming;
 
 // MyCinemaServer — el "proyeccionista" del ecosistema: sirve la biblioteca
@@ -17,6 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
 builder.Services.AddSingleton<BibliotecaDb>();
 builder.Services.AddSingleton<ServidorDb>();
+builder.Services.AddSingleton<BancoEscenas>();
 builder.Services.AddLimiteLogin();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<Tmdb>();
@@ -46,6 +48,7 @@ app.Logger.LogInformation("Esquema: {Resultado}", await db.AsegurarEsquemaAsync(
 // Base propia: cuentas, sesiones y progreso de invitados (se crea si falta).
 await servidorDb.InicializarAsync();
 app.Logger.LogInformation("Base del servidor: {Ruta}", servidorDb.DbPath);
+app.Logger.LogInformation("Banco de escenas: {Ruta}", app.Services.GetRequiredService<BancoEscenas>().Ruta);
 if (string.IsNullOrWhiteSpace(config["Tmdb:ApiKey"]))
     app.Logger.LogWarning("Sin Tmdb:ApiKey en appsettings.local.json: \"Explorar\" no estará disponible.");
 
@@ -378,6 +381,42 @@ admin.MapPost("/unlink/{tmdbId:int}", async (int tmdbId, HttpContext ctx) =>
     if (!await db.DesvincularAsync(tmdbId)) return Results.NotFound();
     app.Logger.LogInformation("{Usuario} desvinculó la película {Id}", ctx.Usuario().Username, tmdbId);
     return Results.NoContent();
+});
+
+// Cortar escenas desde el reproductor web: lo mismo que [I]/[O] en el player
+// WPF. Solo guarda el corte (sin tags); se etiqueta después en el Etiquetador
+// de la app. Escribe en el banco de escenas de CineReel, no en el SQLite:
+// ver "Banco de escenas" en SCHEMA_DB.md. Solo admin: el banco es de Jean.
+admin.MapPost("/scenes", async (EscenaDto dto, BancoEscenas banco, Tmdb tmdb, HttpContext ctx) =>
+{
+    if (dto.In < 0 || dto.Out <= dto.In)
+        return Results.BadRequest(new { error = "El final del corte debe ser posterior al inicio." });
+
+    var peli = await db.GetPeliculaAsync(dto.TmdbId);
+    if (peli is null) return Results.NotFound(new { error = "Esa película no está en la biblioteca." });
+
+    // Igual que el player WPF: director desde TMDB (si no hay key o TMDB no
+    // responde, la escena se guarda igual, sin director).
+    var ficha = await tmdb.FichaAsync(dto.TmdbId, ctx.RequestAborted);
+    var datos = new BancoEscenas.DatosPelicula(
+        peli.TmdbId, peli.Title, ficha?.Directors.FirstOrDefault(),
+        int.TryParse(peli.Year, out var anio) ? anio : 0,
+        await db.GetRutaArchivoAsync(dto.TmdbId), peli.UserRating);
+
+    try
+    {
+        var escena = await banco.AgregarAsync(datos,
+            TimeSpan.FromSeconds(Math.Round(dto.In, 3)), TimeSpan.FromSeconds(Math.Round(dto.Out, 3)));
+        app.Logger.LogInformation("{Usuario} cortó la escena {Id} ({In} → {Out})",
+            ctx.Usuario().Username, escena.Id, escena.In, escena.Out);
+        return Results.Ok(new { id = escena.Id, @in = escena.In, @out = escena.Out });
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    {
+        app.Logger.LogWarning(e, "No se pudo guardar la escena en {Ruta}", banco.Ruta);
+        return Results.Problem(statusCode: StatusCodes.Status500InternalServerError,
+            title: "No se pudo guardar la escena", detail: e.Message);
+    }
 });
 
 app.MapGet("/api/catalog/movie/{tmdbId:int}", async (int tmdbId, Tmdb tmdb, HttpContext ctx) =>

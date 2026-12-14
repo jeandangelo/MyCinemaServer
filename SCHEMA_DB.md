@@ -127,6 +127,27 @@ contrato y documentarla aquí.
 la operación y capturando el error de columna duplicada, en vez de consultar
 antes si existe: consultar y luego actuar son dos pasos donde debería haber uno.
 
+## Fuera del SQLite: banco de escenas (dic-2026)
+
+Desde el 14-dic-2026 el admin puede **cortar escenas** desde el reproductor
+web (botón ✂ o teclas I / O), igual que `[I]`/`[O]` en el player WPF. Eso NO
+toca este SQLite, así que no sube la versión de este contrato: escribe en el
+**banco de escenas de CineReel** (`scenes/<tmdbId>.json` + `movies.json`),
+cuyo contrato es `SCHEMA.md` del repo CineReel (schema_version 2).
+
+- Ruta: la misma que usa la app, leída de `%LOCALAPPDATA%\MyCinema\settings.json`
+  (`scene_bank`); default `C:\CineReel\scene_bank`. `MyCinema:SceneBankPath`
+  en appsettings la pisa si hace falta.
+- Solo AGREGA escenas (`Escenas/BancoEscenas.cs`): tags vacíos, `source:
+  "manual"`, id `<tmdb>-NN` (máximo + 1). Nunca edita ni borra escenas
+  existentes; el resto del archivo se conserva tal cual. Etiquetar, editar y
+  borrar siguen siendo de la app WPF.
+- Lee de LocalMovie solo `Title`, `Year`, `UserRating`, `FilePath`; el
+  director sale de TMDB. `watchings` no se toca (lo empuja la app WPF desde
+  WatchEntry al puntuar o marcar como vista).
+- Si el formato del banco cambia en `SceneBankService.cs`/`SCHEMA.md`, hay que
+  replicarlo en `BancoEscenas.cs`.
+
 ## Nota de diagnóstico: cómo NO verificar esta base (ago-2026)
 
 Al implementar `LastPlayedAt` pareció que el servidor y un proceso externo leían
