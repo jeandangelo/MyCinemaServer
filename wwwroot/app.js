@@ -7,6 +7,16 @@
 
 "use strict";
 
+// Compatibilidad con navegadores viejos (el de la PS4 es un WebKit de 2018):
+// por eso este archivo evita "?.", "??" y "catch {" sin variable, y aquí se
+// rellena replaceChildren, que llegó a WebKit recién en 2020.
+if (!Element.prototype.replaceChildren) {
+  Element.prototype.replaceChildren = function (...nodos) {
+    while (this.firstChild) this.removeChild(this.firstChild);
+    this.append(...nodos);
+  };
+}
+
 const $ = (id) => document.getElementById(id);
 
 const pantallas = {
@@ -129,7 +139,7 @@ $("input-foto").onchange = async (e) => {
   let r;
   try {
     r = await api("/api/me/avatar", { method: "POST", headers: { "Content-Type": archivo.type }, body: archivo });
-  } catch { return; }
+  } catch (_) { return; }
   if (!r.ok) {
     const c = await r.json().catch(() => ({}));
     $("estado-foto").textContent = c.error || "No se pudo subir la foto.";
@@ -142,7 +152,7 @@ $("input-foto").onchange = async (e) => {
 };
 
 $("btn-quitar-foto").onclick = async () => {
-  try { await api("/api/me/avatar", { method: "DELETE" }); } catch { return; }
+  try { await api("/api/me/avatar", { method: "DELETE" }); } catch (_) { return; }
   versionFotos = Date.now();
   $("foto-actual").replaceChildren(avatar(usuarioActual.id, usuarioActual.username, 96));
   pintarMiFoto();
@@ -185,7 +195,7 @@ $("form-acceso").onsubmit = async (e) => {
       ? "Demasiados intentos. Espera un minuto y vuelve a probar."
       : cuerpo.error || "No se pudo entrar. Intenta de nuevo.";
     error.hidden = false;
-  } catch {
+  } catch (_) {
     error.textContent = "No hay conexión con el servidor.";
     error.hidden = false;
   } finally {
@@ -202,7 +212,7 @@ async function iniciar() {
   try {
     const r = await fetch("/api/auth/me");
     if (r.ok) return entrar(await r.json());
-  } catch { /* sin servidor: se muestra el login y el error saldrá al intentar */ }
+  } catch (_) { /* sin servidor: se muestra el login y el error saldrá al intentar */ }
   mostrarAcceso();
 }
 
@@ -258,7 +268,7 @@ async function cargarResenas(tmdbId) {
   $("btn-borrar-resena").hidden = true;
   $("estado-resena").textContent = "";
   let lista = [];
-  try { lista = await (await api(`/api/reviews/${tmdbId}`)).json(); } catch { return; }
+  try { lista = await (await api(`/api/reviews/${tmdbId}`)).json(); } catch (_) { return; }
   if (tmdbId !== resenaTmdbId) return;
 
   const mia = lista.find((r) => r.mine);
@@ -287,7 +297,7 @@ $("btn-guardar-resena").onclick = async () => {
     r = await api(`/api/reviews/${resenaTmdbId}`, {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
     });
-  } catch { return; }
+  } catch (_) { return; }
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     $("estado-resena").textContent = e.error || e.detail || "No se pudo guardar.";
@@ -298,7 +308,7 @@ $("btn-guardar-resena").onclick = async () => {
 };
 
 $("btn-borrar-resena").onclick = async () => {
-  try { await api(`/api/reviews/${resenaTmdbId}`, { method: "DELETE" }); } catch { return; }
+  try { await api(`/api/reviews/${resenaTmdbId}`, { method: "DELETE" }); } catch (_) { return; }
   await cargarResenas(resenaTmdbId);
   $("estado-resena").textContent = "Reseña borrada.";
 };
@@ -308,13 +318,13 @@ async function cargarPedido(f) {
   const btn = $("btn-pedir"), estado = $("estado-pedido");
   btn.hidden = true;
   estado.hidden = true;
-  if (usuarioActual?.esAdmin || f.tieneArchivo) return;
+  if ((usuarioActual && usuarioActual.esAdmin) || f.tieneArchivo) return;
 
   let r;
-  try { r = await api(`/api/requests/${f.tmdbId}`); } catch { return; }
+  try { r = await api(`/api/requests/${f.tmdbId}`); } catch (_) { return; }
   const pedido = r.status === 200 ? await r.json() : null;
 
-  if (pedido?.status === "pendiente") {
+  if ((pedido && pedido.status) === "pendiente") {
     estado.textContent = `Ya la pediste el ${pedido.createdAt}. `;
     estado.append(el("button", { class: "enlace", text: "Cancelar pedido", onclick: async () => {
       await api(`/api/requests/${f.tmdbId}`, { method: "DELETE" }).catch(() => {});
@@ -323,7 +333,7 @@ async function cargarPedido(f) {
     estado.hidden = false;
     return;
   }
-  if (pedido?.status === "rechazada") {
+  if ((pedido && pedido.status) === "rechazada") {
     estado.textContent = "La pediste, pero no se va a agregar por ahora.";
     estado.hidden = false;
   }
@@ -339,7 +349,7 @@ async function cargarPedido(f) {
       const cuerpo = await resp.json().catch(() => ({}));
       if (!resp.ok) toast(cuerpo.error || cuerpo.detail || "No se pudo pedir.", true);
       else toast(`Pediste "${f.title}". Te aparecerá en tu biblioteca cuando esté.`);
-    } catch { /* api() ya llevó al login */ }
+    } catch (_) { /* api() ya llevó al login */ }
     btn.disabled = false;
     cargarPedido(f);
   };
@@ -361,7 +371,7 @@ function filaPedido(p, acciones) {
 async function cargarMisPedidos() {
   if (!usuarioActual || usuarioActual.esAdmin) return;
   let lista = [];
-  try { lista = await (await api("/api/requests")).json(); } catch { return; }
+  try { lista = await (await api("/api/requests")).json(); } catch (_) { return; }
   $("lista-mis-pedidos").replaceChildren(...lista.map((p) => {
     const li = filaPedido(p, null);
     li.onclick = () => abrirFicha(p.tmdbId);
@@ -374,7 +384,7 @@ async function cargarMisPedidos() {
 // Pestaña Agregar del admin: pedidos de todos.
 async function cargarPedidosAdmin() {
   let lista = [];
-  try { lista = await (await api("/api/admin/requests")).json(); } catch { return; }
+  try { lista = await (await api("/api/admin/requests")).json(); } catch (_) { return; }
   $("lista-pedidos").replaceChildren(...lista.map((p) => filaPedido(p,
     p.status === "pendiente"
       ? el("div", {},
@@ -472,7 +482,7 @@ async function buscar(texto) {
     $("titulo-resultados").textContent = items.length
       ? `Resultados para "${q}"` : `No se encontró nada para "${q}"`;
     for (const item of items) grilla.append(crearCardCatalogo(item));
-  } catch { /* sin sesión: api() ya llevó al login */ }
+  } catch (_) { /* sin sesión: api() ya llevó al login */ }
 }
 
 // Espera a que deje de escribir (350 ms) para no consultar en cada tecla.
@@ -499,7 +509,7 @@ function formatearDuracion(min) {
 async function abrirFicha(tmdbId, local = null) {
   const id = ++fichaActual;
   let r;
-  try { r = await api(`/api/catalog/movie/${tmdbId}`); } catch { return; }
+  try { r = await api(`/api/catalog/movie/${tmdbId}`); } catch (_) { return; }
   if (id !== fichaActual) return;
   if (!r.ok) {
     if (local) return reproducir(local);
@@ -525,7 +535,7 @@ async function abrirFicha(tmdbId, local = null) {
   // Reproducir solo si está en la biblioteca CON archivo.
   $("btn-reproducir").hidden = !f.tieneArchivo;
   $("btn-reproducir").onclick = async () => {
-    const peli = local ?? await (await api(`/api/movies/${f.tmdbId}`)).json();
+    const peli = local || await (await api(`/api/movies/${f.tmdbId}`)).json();
     reproducir(peli);
   };
   $("ficha-estado").textContent = f.tieneArchivo ? ""
@@ -577,7 +587,7 @@ async function cargarArchivos() {
   aviso.hidden = false;
   $("lista-archivos").replaceChildren();
   let r;
-  try { r = await api("/api/admin/files"); } catch { return; }
+  try { r = await api("/api/admin/files"); } catch (_) { return; }
   if (!r.ok) {
     const cuerpo = await r.json().catch(() => ({}));
     aviso.textContent = cuerpo.detail || cuerpo.title || "No se pudo leer la carpeta.";
@@ -606,7 +616,7 @@ function pintarArchivos() {
 
   $("lista-archivos").replaceChildren(...visibles.map((a) => {
     const detalle = el("p", { class: "detalle" });
-    if (a.linkedTmdbId) detalle.append(el("span", { class: "vinculado", text: `✓ ${a.linkedTitle ?? "Vinculado"}` }), " · ");
+    if (a.linkedTmdbId) detalle.append(el("span", { class: "vinculado", text: `✓ ${a.linkedTitle || "Vinculado"}` }), " · ");
     detalle.append(`${a.path}${a.bytes ? " · " + formatearTamano(a.bytes) : ""}`);
 
     const acciones = el("div", {});
@@ -645,7 +655,7 @@ async function buscarParaVincular(texto, anio = null) {
   let url = `/api/catalog/search?q=${encodeURIComponent(q)}`;
   if (anio) url += `&year=${anio}`;
   let r;
-  try { r = await api(url); } catch { return; }
+  try { r = await api(url); } catch (_) { return; }
   if (id !== busquedaVincular) return;
   if (!r.ok) { $("estado-vincular").textContent = await avisoCatalogo(r); return; }
   let items = await r.json();
@@ -678,7 +688,7 @@ async function vincular(item) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: archivoElegido.path, tmdbId: item.tmdbId }),
     });
-  } catch { return; }
+  } catch (_) { return; }
   const cuerpo = await r.json().catch(() => ({}));
   if (!r.ok) { $("estado-vincular").textContent = cuerpo.error || cuerpo.detail || "No se pudo vincular."; return; }
 
@@ -695,7 +705,7 @@ async function desvincular(archivo) {
   // Sin confirm(): congela la página en la PS4/TV. Desvincular no borra nada
   // y se deshace vinculando de nuevo, así que basta con avisar después.
   let r;
-  try { r = await api(`/api/admin/unlink/${archivo.linkedTmdbId}`, { method: "POST" }); } catch { return; }
+  try { r = await api(`/api/admin/unlink/${archivo.linkedTmdbId}`, { method: "POST" }); } catch (_) { return; }
   if (!r.ok) return toast("No se pudo desvincular.", true);
   toast(`"${archivo.linkedTitle}" quedó sin archivo. El archivo no se borró.`);
   archivo.linkedTmdbId = null;
@@ -740,7 +750,7 @@ $("btn-en-uso-ok").onclick = () => { $("aviso-en-uso").hidden = true; };
 
 async function reproducir(peli) {
   let r;
-  try { r = await api(`/api/playback/${peli.tmdbId}/start`, { method: "POST" }); } catch { return; }
+  try { r = await api(`/api/playback/${peli.tmdbId}/start`, { method: "POST" }); } catch (_) { return; }
   if (r.status === 409) return mostrarEnUso(await r.json());
 
   clearInterval(timerLatido);
@@ -792,7 +802,7 @@ function abrirReproductor(peli) {
   // Cortar escenas es cosa del dueño: el banco de escenas es suyo.
   inicioEscena = null;
   actualizarBotonEscena();
-  $("btn-escena").hidden = !usuarioActual?.esAdmin;
+  $("btn-escena").hidden = !(usuarioActual && usuarioActual.esAdmin);
 }
 
 // ── Cortar escenas ──
@@ -855,7 +865,7 @@ $("btn-escena").onclick = () => (inicioEscena === null ? marcarInicioEscena() : 
 // Teclado (PC o TV con teclado): I marca el inicio, O corta. Mismas teclas
 // que la app WPF.
 document.addEventListener("keydown", (e) => {
-  if (pantallaActual !== "player" || !usuarioActual?.esAdmin) return;
+  if (pantallaActual !== "player" || !(usuarioActual && usuarioActual.esAdmin)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "i") { marcarInicioEscena(); e.preventDefault(); }
@@ -917,7 +927,7 @@ async function reportarProgreso(opciones = {}) {
         body: JSON.stringify(cuerpo),
       });
     }
-  } catch { /* sin red un instante: el próximo tick lo guarda */ }
+  } catch (_) { /* sin red un instante: el próximo tick lo guarda */ }
 }
 
 async function cerrarPlayer(opciones = {}) {
@@ -940,7 +950,7 @@ async function cerrarPlayer(opciones = {}) {
   // Avisar al servidor de que puede soltar la sesión HLS. Sin esto ffmpeg
   // sigue transcodificando una película que ya nadie mira, ocupando disco y
   // compitiendo por la unidad rclone con la siguiente que abras.
-  const id = peliActual?.tmdbId;
+  const id = (peliActual && peliActual.tmdbId);
   if (id) {
     fetch(`/api/hls/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
     // Liberar la película: quien estaba esperando ya puede verla.
@@ -958,7 +968,7 @@ async function cerrarPlayer(opciones = {}) {
 
   // Refrescar "Continuar viendo" cuando el guardado haya llegado, para que la
   // lista muestre el progreso recién escrito.
-  if (guardado) { try { await guardado; } catch { /* el próximo tick lo salva */ } }
+  if (guardado) { try { await guardado; } catch (_) { /* el próximo tick lo salva */ } }
   cargarBiblioteca();
 }
 

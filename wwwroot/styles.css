@@ -101,7 +101,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 .card:active { transform: scale(0.97); }
 
 .card .no-reproducible {
-  position: absolute; inset: 0; background: rgba(0,0,0,.65);
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.65);
   display: flex; align-items: center; justify-content: center;
   color: var(--texto-suave); font-size: 11px; text-align: center; padding: 8px;
 }
@@ -151,7 +151,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 }
 .btn-chico.principal { background: var(--acento); }
 .panel-vincular {
-  position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 5;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.75); z-index: 5;
   display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow-y: auto;
 }
 .panel-caja { background: #181818; border-radius: 10px; padding: 18px; width: 100%; max-width: 900px; }
@@ -239,7 +239,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 18px 0 12px; }
 
 /* ── Player ── */
 #pantalla-player {
-  position: fixed; inset: 0; background: #000; z-index: 10;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; z-index: 10;
   display: flex; align-items: center; justify-content: center;
 }
 #video { width: 100%; height: 100%; }
