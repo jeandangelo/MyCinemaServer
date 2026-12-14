@@ -68,6 +68,13 @@ Documentos clave:
   dos sesiones HLS de la misma película se pisaran. Fotos: `Data/Avatares.cs`,
   archivos en `avatars/` junto a MyCinemaServer.db, tipo validado por bytes
   (JPG/PNG/WebP, 3 MB); el dueño sin foto web usa UserProfile.AvatarPath.
+- **14-dic-2026 — PS4 / navegadores viejos**: la PS4 no tiene Tailscale, entra
+  por la IP de la LAN. Su navegador es WebKit 605 (2018): `app.js` NO usa `?.`,
+  `??` ni `catch {}` sin variable, y rellena `replaceChildren`; en CSS nada de
+  `inset`. Además la PS4 pide el `<video>` SIN cookie: `/api/playback/{id}/start`
+  devuelve un token `k` (Auth/TokenMedia.cs, HMAC, una película, 8 h) que las
+  rutas de video/subtítulos aceptan en `?k=`; la lista HLS se lo agrega a cada
+  segmento. `/api/diag` deja en el log lo que el aparato dice poder reproducir.
 - **16-ago-2026**: arreglados cuatro bugs de subtítulos (ver `SUBTITULOS.md`).
   De 0 películas con subtítulos se pasó a 9 de 13; las 4 restantes necesitan un
   `.srt` externo y no tienen arreglo por código.

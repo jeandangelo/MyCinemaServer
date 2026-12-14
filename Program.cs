@@ -21,6 +21,7 @@ builder.Services.AddSingleton<ServidorDb>();
 builder.Services.AddSingleton<BancoEscenas>();
 builder.Services.AddSingleton<Avatares>();
 builder.Services.AddSingleton<Reproducciones>();
+builder.Services.AddSingleton<MyCinemaServer.Auth.TokenMedia>();
 builder.Services.AddLimiteLogin();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<Tmdb>();
@@ -30,6 +31,7 @@ var config = app.Configuration;
 var db = app.Services.GetRequiredService<BibliotecaDb>();
 var servidorDb = app.Services.GetRequiredService<ServidorDb>();
 var reproducciones = app.Services.GetRequiredService<Reproducciones>();
+var tokenMedia = app.Services.GetRequiredService<MyCinemaServer.Auth.TokenMedia>();
 
 // Sin la DB no hay nada que servir: error claro al arrancar, no al primer request.
 if (!File.Exists(db.DbPath))
@@ -467,7 +469,11 @@ app.MapPost("/api/diag", async (HttpContext ctx) =>
 app.MapPost("/api/playback/{tmdbId:int}/start", (int tmdbId, HttpContext ctx) =>
 {
     var u = ctx.Usuario();
-    return reproducciones.Tomar(tmdbId, u.Id, u.Username) is { } otro ? EnUso(otro) : Results.NoContent();
+    // El token "k" es para el <video>: hay navegadores (PS4) que piden el
+    // video sin cookie. Ver Auth/TokenMedia.cs.
+    return reproducciones.Tomar(tmdbId, u.Id, u.Username) is { } otro
+        ? EnUso(otro)
+        : Results.Ok(new { k = tokenMedia.Emitir(u.Id, tmdbId) });
 });
 
 // POST y no DELETE: al cerrar la pestaña se manda con sendBeacon, que solo hace POST.
@@ -561,7 +567,7 @@ app.MapGet("/api/stream/{tmdbId:int}", async (int tmdbId, double? t, HttpContext
     // Rastro para diagnosticar aparatos nuevos (PS4, teles): solo el primer
     // pedido de cada reproducción, no cada trozo de rango.
     var rango = ctx.Request.Headers.Range.ToString();
-    if (string.IsNullOrEmpty(rango) || rango == "bytes=0-")
+    if (string.IsNullOrEmpty(rango) || rango.StartsWith("bytes=0-"))
         app.Logger.LogInformation("Stream {Id} → {Estrategia} ({Video}/{Audio} {Ancho}x{Alto}) para {Usuario} desde {Agente}",
             tmdbId, estrategia, info?.VideoCodec, info?.AudioCodec, info?.Ancho, info?.Alto,
             ctx.Usuario().Username, ctx.Request.Headers.UserAgent.ToString());
@@ -638,7 +644,7 @@ app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo,
     // reproducción con un 503.
     var listaActiva = hls.ListaSiActiva(tmdbId, t ?? 0);
     if (listaActiva is not null)
-        return Results.Bytes(await Hls.LeerListaAsync(listaActiva, ctx.RequestAborted),
+        return Results.Bytes(Hls.ConToken(await Hls.LeerListaAsync(listaActiva, ctx.RequestAborted), ctx.Request.Query["k"]),
                              Hls.ContentType(archivo));
 
     var ruta = await db.GetRutaArchivoAsync(tmdbId);
@@ -667,7 +673,7 @@ app.MapGet("/api/hls/{tmdbId:int}/{archivo}", async (int tmdbId, string archivo,
 
     // Copia en memoria, no Results.File: la lista sigue creciendo mientras
     // ffmpeg trabaja y declarar su tamaño produce un Content-Length mismatch.
-    var bytes = await Hls.LeerListaAsync(lista, ctx.RequestAborted);
+    var bytes = Hls.ConToken(await Hls.LeerListaAsync(lista, ctx.RequestAborted), ctx.Request.Query["k"]);
     return Results.Bytes(bytes, Hls.ContentType(archivo));
 });
 

@@ -210,6 +210,17 @@ public class ServidorDb
         return await r.ReadAsync() ? new Usuario(r.GetInt32(0), r.GetString(1), r.GetString(2)) : null;
     }
 
+    // Para el token de video (Auth/TokenMedia): el id ya viene firmado.
+    public async Task<Usuario?> UsuarioPorIdAsync(int id)
+    {
+        await using var conn = await AbrirAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Id, Username, Rol FROM Usuario WHERE Id = @id";
+        cmd.Parameters.AddWithValue("@id", id);
+        await using var r = await cmd.ExecuteReaderAsync();
+        return await r.ReadAsync() ? new Usuario(r.GetInt32(0), r.GetString(1), r.GetString(2)) : null;
+    }
+
     // Revocable al instante: es la ventaja de guardar la sesión en el servidor
     // frente a un JWT autocontenido, que vive hasta que expira.
     public async Task CerrarSesionAsync(string token)

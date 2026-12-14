@@ -748,10 +748,15 @@ function mostrarEnUso(info) {
 }
 $("btn-en-uso-ok").onclick = () => { $("aviso-en-uso").hidden = true; };
 
+let tokenVideo = "";
+const conToken = (url) => tokenVideo ? `${url}${url.indexOf("?") >= 0 ? "&" : "?"}k=${encodeURIComponent(tokenVideo)}` : url;
+
 async function reproducir(peli) {
   let r;
   try { r = await api(`/api/playback/${peli.tmdbId}/start`, { method: "POST" }); } catch (_) { return; }
   if (r.status === 409) return mostrarEnUso(await r.json());
+  // Token del video: algunos navegadores (PS4) piden el <video> sin cookie.
+  try { tokenVideo = (await r.json()).k || ""; } catch (_) { tokenVideo = ""; }
 
   clearInterval(timerLatido);
   timerLatido = setInterval(() => {
@@ -783,7 +788,7 @@ function abrirReproductor(peli) {
     // El stream ya arranca en el punto pedido, así que dentro del reproductor
     // la posición correcta al cargar es 0.
     posicionSegura = 0;
-    video.src = `/api/hls/${peli.tmdbId}/playlist.m3u8?t=${reanudarDesde}`;
+    video.src = conToken(`/api/hls/${peli.tmdbId}/playlist.m3u8?t=${reanudarDesde}`);
     if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
     else avisar("Preparando el stream, puede tardar unos segundos…", 5000);
   } else {
@@ -792,7 +797,7 @@ function abrirReproductor(peli) {
     // No se hace con un listener propio: de eso se encarga el manejador global
     // de "loadedmetadata", que además cubre las recargas (ver más abajo).
     posicionSegura = reanudarDesde;
-    video.src = `/api/stream/${peli.tmdbId}`;
+    video.src = conToken(`/api/stream/${peli.tmdbId}`);
     if (reanudarDesde > 0) avisar(`Reanudando en ${formatear(reanudarDesde)}`);
   }
 
@@ -886,7 +891,7 @@ function ponerSubtitulos(tmdbId) {
   pista.kind = "subtitles";
   pista.label = "Español";
   pista.srclang = "es";
-  pista.src = `/api/subtitles/${tmdbId}`;
+  pista.src = conToken(`/api/subtitles/${tmdbId}`);
   pista.default = true;
   video.appendChild(pista);
 

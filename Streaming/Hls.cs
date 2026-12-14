@@ -218,6 +218,23 @@ public sealed class Hls
     // "Response Content-Length mismatch". Un archivo que crece necesita una
     // instantánea, no un stream.
     // FileShare.ReadWrite es obligatorio: ffmpeg lo tiene abierto para escribir.
+    // Los segmentos de la lista son rutas relativas ("seg_00001.ts") y el
+    // navegador NO les copia el ?k= de la lista. Para los aparatos que piden
+    // el video sin cookie (PS4) se lo agregamos a cada línea de segmento.
+    public static byte[] ConToken(byte[] lista, string? token)
+    {
+        if (string.IsNullOrEmpty(token)) return lista;
+        var k = Uri.EscapeDataString(token);
+        var lineas = System.Text.Encoding.UTF8.GetString(lista).Split('\n');
+        for (var i = 0; i < lineas.Length; i++)
+        {
+            var l = lineas[i].TrimEnd('\r');
+            if (l.Length > 0 && !l.StartsWith('#'))
+                lineas[i] = l + (l.Contains('?') ? "&k=" : "?k=") + k;
+        }
+        return System.Text.Encoding.UTF8.GetBytes(string.Join('\n', lineas));
+    }
+
     public static async Task<byte[]> LeerListaAsync(string ruta, CancellationToken ct)
     {
         await using var fs = new FileStream(

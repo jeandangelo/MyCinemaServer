@@ -47,6 +47,19 @@ public static partial class Autenticacion
     // Toda ruta /api/* exige sesión, salvo /api/auth/*. Los archivos estáticos
     // (index.html, app.js) quedan públicos: son solo la pantalla de login y no
     // contienen datos. Se resuelve la sesión una vez y se deja en ctx.Items.
+    // /api/stream/{id}, /api/hls/{id}/{archivo} y /api/subtitles/{id}: devuelve el id.
+    private static int? RutaDeVideo(PathString ruta)
+    {
+        var m = RutaVideo().Match(ruta.Value ?? "");
+        if (!m.Success) return null;
+        var g = m.Groups[1].Success ? m.Groups[1] : m.Groups[2].Success ? m.Groups[2] : m.Groups[3];
+        return int.Parse(g.Value);
+    }
+
+    [GeneratedRegex(@"^/api/(?:stream/(\d{1,9})|subtitles/(\d{1,9})|hls/(\d{1,9})/[^/]+)$")]
+    private static partial Regex RutaVideoRegex();
+    private static Regex RutaVideo() => RutaVideoRegex();
+
     public static IApplicationBuilder UseSesiones(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>
         {
@@ -60,8 +73,21 @@ public static partial class Autenticacion
             var db = ctx.RequestServices.GetRequiredService<ServidorDb>();
             var token = ctx.Request.Cookies[Cookie];
             var usuario = string.IsNullOrEmpty(token) ? null : await db.UsuarioDeSesionAsync(token);
+
+            // Sin cookie, el video puede traer su token propio (?k=). Solo en
+            // las rutas de video y subtítulos, y solo para su película.
+            if (usuario is null && (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method))
+                && RutaDeVideo(ruta) is int tmdbId
+                && ctx.RequestServices.GetRequiredService<TokenMedia>()
+                      .Validar(ctx.Request.Query["k"], tmdbId) is int usuarioId)
+                usuario = await db.UsuarioPorIdAsync(usuarioId);
+
             if (usuario is null)
             {
+                if (RutaDeVideo(ruta) is not null)
+                    ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MyCinemaServer")
+                       .LogWarning("401 en {Ruta} (sin sesión ni token válido) desde {Agente}",
+                                   ruta.Value, ctx.Request.Headers.UserAgent.ToString());
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
