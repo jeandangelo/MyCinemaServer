@@ -886,6 +886,22 @@ document.addEventListener("keydown", (e) => {
 function ponerSubtitulos(tmdbId) {
   // Limpiar los de la película anterior: el <video> se reutiliza.
   video.querySelectorAll("track").forEach((t) => t.remove());
+  cuesPropios = [];
+  textoSubtitulo.textContent = "";
+
+  // La PS4 reproduce el video pero NO dibuja las pistas <track> (14-dic-2026).
+  // Ahí los subtítulos los pinta la página: se baja el mismo WebVTT y se
+  // muestra el texto que corresponde al segundo actual.
+  if (SUBTITULOS_PROPIOS) {
+    fetch(conToken(`/api/subtitles/${tmdbId}`), { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((vtt) => {
+        cuesPropios = leerVtt(vtt);
+        diagnosticar(`subtítulos propios: ${cuesPropios.length} líneas`);
+      })
+      .catch(() => {});
+    return;
+  }
 
   const pista = document.createElement("track");
   pista.kind = "subtitles";
@@ -909,6 +925,39 @@ function ponerSubtitulos(tmdbId) {
   video.addEventListener("playing", encender, { once: true });
   setTimeout(encender, 1500);
 }
+
+// ── Subtítulos dibujados por la página (navegadores sin <track>, PS4) ──
+const SUBTITULOS_PROPIOS = /PlayStation/i.test(navigator.userAgent);
+const textoSubtitulo = $("subtitulo-propio");
+let cuesPropios = [];
+
+function aSegundos(marca) {
+  // "01:02:03.456" o "02:03.456"
+  const p = marca.trim().replace(",", ".").split(":").map(Number);
+  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+}
+
+function leerVtt(vtt) {
+  const cues = [];
+  for (const bloque of vtt.replace(/\r/g, "").split(/\n\n+/)) {
+    const lineas = bloque.split("\n");
+    const i = lineas.findIndex((l) => l.indexOf("-->") >= 0);
+    if (i < 0) continue;
+    const [ini, fin] = lineas[i].split("-->");
+    const texto = lineas.slice(i + 1).join("\n").replace(/<[^>]+>/g, "").trim();
+    if (texto) cues.push({ ini: aSegundos(ini), fin: aSegundos(fin.trim().split(" ")[0]), texto });
+  }
+  return cues;
+}
+
+video.addEventListener("timeupdate", () => {
+  if (!cuesPropios.length) return;
+  const ahora = segundoActual();
+  const cue = cuesPropios.find((c) => ahora >= c.ini && ahora <= c.fin);
+  const texto = cue ? cue.texto : "";
+  // textContent (nunca innerHTML): el texto viene de un archivo externo.
+  if (textoSubtitulo.textContent !== texto) textoSubtitulo.textContent = texto;
+});
 
 function formatear(seg) {
   const h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60);
@@ -969,6 +1018,8 @@ async function cerrarPlayer(opciones = {}) {
   video.load();
   peliActual = null;
   baseOffset = 0;
+  cuesPropios = [];
+  textoSubtitulo.textContent = "";
 
   // Volver a donde estaba (la ficha, la biblioteca o explorar).
   mostrar(pantallaTrasPlayer);      // salida inmediata

@@ -186,6 +186,8 @@
   <!-- Player a pantalla completa -->
   <section id="pantalla-player" hidden>
     <video id="video" controls autoplay playsinline></video>
+    <!-- Subtítulos pintados por la página, solo en navegadores que no dibujan <track> (PS4). -->
+    <div id="subtitulo-propio" aria-live="off"></div>
     <!-- El botón de cerrar va a la DERECHA: iOS Safari dibuja su control de
          pantalla completa en la esquina superior izquierda del video y ahí
          quedaban uno encima del otro. -->
