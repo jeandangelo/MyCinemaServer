@@ -32,6 +32,9 @@ usarla con su propia cuenta sin tocar mis datos.
 - **Explorar** el catálogo de TMDB y, como dueño, **agregar** películas
   vinculando archivos de la carpeta.
 - **Reseñas** visibles para todos y **pedidos** de películas que faltan.
+- **Cortar escenas desde el reproductor web** (botón ✂ o teclas I / O), que
+  van al mismo banco de escenas que usa CineReel.
+- **Una persona por película a la vez**, con aviso de quién la está viendo.
 - **Subtítulos** externos e incrustados, y compatibilidad con el navegador de
   la PS4.
 
