@@ -1,12 +1,77 @@
 # MyCinemaServer
 
+Servidor de streaming personal: lleva mi biblioteca de películas de
+[MyCinema](https://github.com/jeandangelo/MyCinema) (app de escritorio) al
+navegador del celular, la TV o la PS4, con cuentas para la familia y amigos.
+
+> Proyecto personal en desarrollo, hecho mientras estudio Ingeniería Civil
+> Informática. Es de uso privado: se accede desde la red de la casa (y desde
+> fuera solo por una red privada con Tailscale), nunca desde internet público.
+
+<!-- Capturas: descomentar cuando estén en docs/capturas/
+## Capturas
+
+| Grilla | Ficha | Reproductor |
+|--------|-------|-------------|
+| ![Grilla](docs/capturas/grilla.png) | ![Ficha](docs/capturas/ficha.png) | ![Reproductor](docs/capturas/player.png) |
+-->
+
+## Por qué lo hice
+
+MyCinema funciona en mi PC, pero quería ver las mismas películas desde el
+sillón o en otra casa, retomando donde quedé, y que otras personas pudieran
+usarla con su propia cuenta sin tocar mis datos.
+
+## Qué hace
+
+- **Streaming al navegador**: MP4 directo; MKV reempaquetado al vuelo con
+  ffmpeg (sin recomprimir) y **HLS** para iPhone/Safari.
+- **"Continuar viendo" sincronizado** con la app de escritorio.
+- **Cuentas**: el dueño entra con su perfil de MyCinema; los invitados crean
+  la suya y tienen su propio progreso, reseñas y pedidos.
+- **Explorar** el catálogo de TMDB y, como dueño, **agregar** películas
+  vinculando archivos de la carpeta.
+- **Reseñas** visibles para todos y **pedidos** de películas que faltan.
+- **Subtítulos** externos e incrustados, y compatibilidad con el navegador de
+  la PS4.
+
+## Con qué está hecho
+
+- **C# / ASP.NET Core 8** (minimal API).
+- **SQLite** (`Microsoft.Data.Sqlite`, su única dependencia): lee la base de
+  MyCinema según un contrato versionado ([SCHEMA_DB.md](SCHEMA_DB.md)) y
+  guarda cuentas y sesiones en una base propia.
+- **ffmpeg** para el reempaquetado, HLS y subtítulos.
+- **Cliente web en HTML, CSS y JavaScript sin frameworks** (`wwwroot/`).
+
+## Seguridad
+
+- Contraseñas con **PBKDF2**; sesión en cookie `HttpOnly` + `SameSite=Strict`,
+  guardada como hash SHA-256 y revocable.
+- **Límite de intentos** de login por IP.
+- Las rutas de archivo se resuelven dentro de la carpeta de películas
+  (**protección contra path traversal**).
+- La API key de TMDB vive solo en el servidor y nunca llega al navegador.
+- Los textos de usuarios y de TMDB se pintan con `textContent` (**sin XSS**).
+
+## Lo que aprendí
+
+- Cómo funciona el streaming de video en la web: **range requests**,
+  contenedores vs códecs y por qué iOS exige HLS.
+- Diagnosticar problemas reales de red y almacenamiento (una conexión que
+  corrompía datos TLS) y documentar cómo trabajar alrededor de ellos.
+- Integrar dos aplicaciones **solo por datos**, con un contrato versionado y
+  una frontera clara de qué puede escribir cada una.
+- Autenticación hecha a mano, entendiendo cada pieza (hash, sesión, cookie).
+
+---
+
+## Detalle técnico
+
 Servidor de streaming **personal** para la biblioteca de MyCinema: la app WPF
 cura la biblioteca en la PC (el curador); este servidor la proyecta al navegador
-del celular/TV en la red local (el proyeccionista). No es un SaaS: el alcance es
-uso personal en LAN y, más adelante, Tailscale.
-
-Integración por **datos**: lee el SQLite de MyCinema según el contrato
-[SCHEMA_DB.md](SCHEMA_DB.md). Cero código compartido entre repos.
+(el proyeccionista). Integración por **datos**: lee el SQLite de MyCinema según
+el contrato [SCHEMA_DB.md](SCHEMA_DB.md). Cero código compartido entre repos.
 
 ## Quick start
 
@@ -30,7 +95,7 @@ películas montada (X: vía rclone) y la DB de MyCinema existente
    ```
 
 2. Averiguar la IP de la PC (`ipconfig` → IPv4, o mirar la consola del servidor).
-3. En el celular: `http://<ip-de-la-pc>:5089` → elegir perfil → reproducir.
+3. En el celular: `http://<ip-de-la-pc>:5089` → iniciar sesión → reproducir.
 
 El progreso se sincroniza con la app WPF: lo que empieces en el celular aparece
 en "Continuar viendo" de la PC exactamente donde quedó, y viceversa.
