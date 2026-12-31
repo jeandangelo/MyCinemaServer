@@ -1,4 +1,4 @@
-// Cliente web de MyCinemaServer — JS vanilla, sin frameworks.
+// Cliente web de AlmacineServer — JS vanilla, sin frameworks.
 // Flujo: acceso (login/registro) → biblioteca / explorar → ficha → player.
 // La sesión es una cookie HttpOnly que pone el servidor: este código nunca ve
 // el token, solo pregunta /api/auth/me para saber si hay sesión.

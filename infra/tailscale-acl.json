@@ -1,5 +1,5 @@
 // =============================================================================
-// Política de acceso de Tailscale para el tailnet de MyCinema.
+// Política de acceso de Tailscale para el tailnet de Almacine.
 //
 // ESTE ARCHIVO ES LA FUENTE DE VERDAD. Se edita aquí, se versiona en git, y se
 // pega en la consola: Access controls → JSON editor. No al revés.

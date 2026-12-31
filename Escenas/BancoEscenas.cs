@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 
-namespace MyCinemaServer.Escenas;
+namespace AlmacineServer.Escenas;
 
 // ÚNICO punto de escritura del servidor en el banco de escenas (el de
 // CineReel). Hace lo mismo que la tecla [O] del player WPF: guarda el corte
@@ -13,7 +13,7 @@ namespace MyCinemaServer.Escenas;
 //
 // El formato NO lo define este repo: es SCHEMA.md (schema_version 2) del
 // repo CineReel, y su espejo de referencia es SceneBankService.cs de
-// MyCinema. Aquí se replica solo el caso "agregar escena":
+// Almacine. Aquí se replica solo el caso "agregar escena":
 //  - scenes/<tmdbId>.json: se lee como JSON genérico y se le AGREGA una
 //    escena. Todo lo demás (escenas ya etiquetadas, géneros, watchings,
 //    campos que no conocemos) se conserva tal cual.

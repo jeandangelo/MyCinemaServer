@@ -1,7 +1,7 @@
-# MyCinemaServer
+# AlmacineServer
 
 Servidor de streaming personal: lleva mi biblioteca de películas de
-[MyCinema](https://github.com/jeandangelo/MyCinema) (app de escritorio) al
+[Almacine](https://github.com/jeandangelo/MyCinema) (app de escritorio) al
 navegador del celular, la TV o la PS4, con cuentas para la familia y amigos.
 
 > Proyecto personal en desarrollo, hecho mientras estudio Ingeniería Civil
@@ -18,7 +18,7 @@ navegador del celular, la TV o la PS4, con cuentas para la familia y amigos.
 
 ## Por qué lo hice
 
-MyCinema funciona en mi PC, pero quería ver las mismas películas desde el
+Almacine funciona en mi PC, pero quería ver las mismas películas desde el
 sillón o en otra casa, retomando donde quedé, y que otras personas pudieran
 usarla con su propia cuenta sin tocar mis datos.
 
@@ -27,7 +27,7 @@ usarla con su propia cuenta sin tocar mis datos.
 - **Streaming al navegador**: MP4 directo; MKV reempaquetado al vuelo con
   ffmpeg (sin recomprimir) y **HLS** para iPhone/Safari.
 - **"Continuar viendo" sincronizado** con la app de escritorio.
-- **Cuentas**: el dueño entra con su perfil de MyCinema; los invitados crean
+- **Cuentas**: el dueño entra con su perfil de Almacine; los invitados crean
   la suya y tienen su propio progreso, reseñas y pedidos.
 - **Explorar** el catálogo de TMDB y, como dueño, **agregar** películas
   vinculando archivos de la carpeta.
@@ -42,7 +42,7 @@ usarla con su propia cuenta sin tocar mis datos.
 
 - **C# / ASP.NET Core 8** (minimal API).
 - **SQLite** (`Microsoft.Data.Sqlite`, su única dependencia): lee la base de
-  MyCinema según un contrato versionado ([SCHEMA_DB.md](SCHEMA_DB.md)) y
+  Almacine según un contrato versionado ([SCHEMA_DB.md](SCHEMA_DB.md)) y
   guarda cuentas y sesiones en una base propia.
 - **ffmpeg** para el reempaquetado, HLS y subtítulos.
 - **Cliente web en HTML, CSS y JavaScript sin frameworks** (`wwwroot/`).
@@ -71,9 +71,9 @@ usarla con su propia cuenta sin tocar mis datos.
 
 ## Detalle técnico
 
-Servidor de streaming **personal** para la biblioteca de MyCinema: la app WPF
+Servidor de streaming **personal** para la biblioteca de Almacine: la app WPF
 cura la biblioteca en la PC (el curador); este servidor la proyecta al navegador
-(el proyeccionista). Integración por **datos**: lee el SQLite de MyCinema según
+(el proyeccionista). Integración por **datos**: lee el SQLite de Almacine según
 el contrato [SCHEMA_DB.md](SCHEMA_DB.md). Cero código compartido entre repos.
 
 ## Quick start
@@ -86,7 +86,7 @@ dotnet run
 ```
 
 Requisitos: .NET 8, ffmpeg en el PATH (build full de gyan.dev), la unidad de
-películas montada (X: vía rclone) y la DB de MyCinema existente
+películas montada (X: vía rclone) y la DB de Almacine existente
 (`%LOCALAPPDATA%\MyCinema_Final_v2.db`).
 
 ## Acceso desde el celular (misma red)
@@ -94,7 +94,7 @@ películas montada (X: vía rclone) y la DB de MyCinema existente
 1. Abrir el puerto en el firewall de Windows (una sola vez, como administrador):
 
    ```powershell
-   netsh advfirewall firewall add rule name="MyCinemaServer" dir=in action=allow protocol=TCP localport=5089
+   netsh advfirewall firewall add rule name="AlmacineServer" dir=in action=allow protocol=TCP localport=5089
    ```
 
 2. Averiguar la IP de la PC (`ipconfig` → IPv4, o mirar la consola del servidor).
@@ -128,7 +128,7 @@ primera capa: sin él nadie llega al puerto.
 
 ## Cuentas
 
-- **Dueño (admin):** entra con su perfil de MyCinema y la misma contraseña de
+- **Dueño (admin):** entra con su perfil de Almacine y la misma contraseña de
   la app de escritorio. Su progreso es el de la app WPF (se sincroniza).
 - **Invitados:** crean su cuenta desde la pantalla de login ("Crear una"). Ven
   toda la biblioteca, con su propio "continuar viendo" y sus vistas.
@@ -154,7 +154,7 @@ GET  /api/admin/files         videos de PeliculasRoot + vínculo actual + sugere
 POST /api/admin/link          { path (relativa), tmdbId } → agrega a la biblioteca (solo admin)
 POST /api/admin/unlink/{id}   quita el archivo (no lo borra del disco) (solo admin)
 GET  /api/reviews/{id}        reseñas de todos para esa película
-PUT  /api/reviews/{id}        { rating?, text? } tu reseña (la del dueño va a MyCinema)
+PUT  /api/reviews/{id}        { rating?, text? } tu reseña (la del dueño va a Almacine)
 DELETE /api/reviews/{id}      borra tu reseña
 POST /api/requests            { tmdbId, note? } pedir una película (invitados)
 GET  /api/requests            tus pedidos y su estado

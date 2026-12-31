@@ -1,14 +1,14 @@
 using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
-using MyCinemaServer.Data;
+using AlmacineServer.Data;
 
-namespace MyCinemaServer.Auth;
+namespace AlmacineServer.Auth;
 
 // Identidad (problema C de DISENO_MULTIUSUARIO.md). Tailscale decide quién
 // puede LLEGAR al servidor; esto decide quién ES una vez adentro.
 //
 // Dos tipos de cuenta, un solo login:
-//  - admin: los perfiles de MyCinema (UserProfile). Su contraseña se verifica
+//  - admin: los perfiles de Almacine (UserProfile). Su contraseña se verifica
 //    contra la base de la app WPF con el mismo PBKDF2.
 //  - invitado: cuentas creadas desde la web, en la base propia del servidor.
 public static partial class Autenticacion
@@ -85,7 +85,7 @@ public static partial class Autenticacion
             if (usuario is null)
             {
                 if (RutaDeVideo(ruta) is not null)
-                    ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MyCinemaServer")
+                    ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("AlmacineServer")
                        .LogWarning("401 en {Ruta} (sin sesión ni token válido) desde {Agente}",
                                    ruta.Value, ctx.Request.Headers.UserAgent.ToString());
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -126,7 +126,7 @@ public static partial class Autenticacion
 
             Usuario? usuario = null;
 
-            // 1. ¿Es un perfil de MyCinema? Entonces es el dueño (admin).
+            // 1. ¿Es un perfil de Almacine? Entonces es el dueño (admin).
             var perfil = await biblioteca.VerificarPerfilAsync(username, password);
             if (perfil is not null)
                 usuario = await servidor.AsegurarAdminAsync(perfil.Id, perfil.Username ?? username);
@@ -164,7 +164,7 @@ public static partial class Autenticacion
                 return Results.BadRequest(new { error =
                     $"La contraseña debe tener al menos {LargoMinimoContrasena} caracteres." });
 
-            // Los nombres de los perfiles de MyCinema están reservados.
+            // Los nombres de los perfiles de Almacine están reservados.
             var nuevo = await biblioteca.ExistePerfilAsync(username)
                 ? null
                 : await servidor.CrearInvitadoAsync(username, password);

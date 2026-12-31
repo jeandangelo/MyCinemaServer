@@ -2,8 +2,8 @@
 # publicar.ps1 — Compila en Release y reinicia el servidor, en el orden correcto.
 #
 # El orden NO es negociable: mientras el servidor corre, tiene tomado
-# publish\MyCinemaServer.dll y `dotnet publish` falla con MSB3021 ("el archivo
-# se ha bloqueado por: MyCinemaServer"). Peor aún, si la tarea se reinicia tras
+# publish\AlmacineServer.dll y `dotnet publish` falla con MSB3021 ("el archivo
+# se ha bloqueado por: AlmacineServer"). Peor aún, si la tarea se reinicia tras
 # un publish fallido, vuelve a levantar el BINARIO VIEJO sin avisar de nada.
 #
 #   detener  ->  publicar  ->  arrancar
@@ -23,6 +23,11 @@ try {
     dotnet publish -c Release -o publish --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish falló con código $LASTEXITCODE" }
 } finally { Pop-Location }
+
+# Restos de cuando el proyecto se llamaba MyCinemaServer (solo el programa).
+foreach ($ext in 'exe', 'dll', 'pdb', 'deps.json', 'runtimeconfig.json', 'staticwebassets.endpoints.json') {
+    Remove-Item (Join-Path $raiz "publish\MyCinemaServer.$ext") -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host "3/3  Arrancando..." -ForegroundColor Cyan
 Start-ScheduledTask -TaskName 'MyCinemaServer'

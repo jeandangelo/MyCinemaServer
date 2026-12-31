@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace MyCinemaServer.Streaming;
+namespace AlmacineServer.Streaming;
 
 // Quién está viendo qué, en memoria. Regla de Jean (14-dic-2026): una película
 // la ve una sola persona a la vez. Si otro usuario intenta abrirla, se le

@@ -2,11 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
-namespace MyCinemaServer.Data;
+namespace AlmacineServer.Data;
 
 // Base PROPIA del servidor (MyCinemaServer.db). Decisión D de
 // DISENO_MULTIUSUARIO.md, opción 2: aquí viven las cuentas, las sesiones y el
-// progreso de los invitados. La base de MyCinema (BibliotecaDb) no se toca:
+// progreso de los invitados. La base de Almacine (BibliotecaDb) no se toca:
 // el progreso del dueño se sigue escribiendo en LocalMovie, así que la
 // sincronización PC ⇄ celular funciona igual que antes.
 //
@@ -41,7 +41,7 @@ public class ServidorDb
     }
 
     // Crea la base y las tablas si no existen. Idempotente: se llama en cada
-    // arranque. Fechas en ticks de .NET, igual que la base de MyCinema, para
+    // arranque. Fechas en ticks de .NET, igual que la base de Almacine, para
     // que no convivan dos convenciones en el mismo ecosistema.
     public async Task InicializarAsync()
     {
@@ -53,12 +53,12 @@ public class ServidorDb
                 Id            INTEGER PRIMARY KEY AUTOINCREMENT,
                 Username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 -- NULL en las cuentas del dueño: su contraseña se verifica SIEMPRE
-                -- contra UserProfile de MyCinema, así cambiarla en la app WPF
+                -- contra UserProfile de Almacine, así cambiarla en la app WPF
                 -- basta y no hay dos copias que se desincronicen.
                 PasswordHash  TEXT,
                 PasswordSalt  TEXT,
                 Rol           TEXT NOT NULL CHECK (Rol IN ('admin','invitado')),
-                PerfilId      INTEGER UNIQUE,   -- UserProfile.Id de MyCinema (solo admin)
+                PerfilId      INTEGER UNIQUE,   -- UserProfile.Id de Almacine (solo admin)
                 CreadoEn      INTEGER NOT NULL
             );
 
@@ -155,7 +155,7 @@ public class ServidorDb
     }
 
     // La cuenta del dueño se crea la primera vez que entra con su perfil de
-    // MyCinema y se reutiliza después. Solo guarda el vínculo, no la contraseña.
+    // Almacine y se reutiliza después. Solo guarda el vínculo, no la contraseña.
     public async Task<Usuario> AsegurarAdminAsync(int perfilId, string username)
     {
         await using var conn = await AbrirAsync();
@@ -432,7 +432,7 @@ public class ServidorDb
         return await cmd.ExecuteNonQueryAsync();
     }
 
-    // UserProfile.Id de MyCinema de una cuenta admin (null si es invitado).
+    // UserProfile.Id de Almacine de una cuenta admin (null si es invitado).
     public async Task<int?> PerfilIdDeAsync(int usuarioId)
     {
         await using var conn = await AbrirAsync();

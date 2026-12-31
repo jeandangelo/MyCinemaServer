@@ -5,7 +5,7 @@
 ' La tarea programada corre cada 5 minutos en la sesión interactiva del usuario
 ' (LogonType = Interactive, imprescindible: rclone monta X: dentro de una sesión
 ' y las letras de unidad NO se comparten entre sesiones — si la tarea corriera
-' en la sesión 0, la app MyCinema no vería la unidad).
+' en la sesión 0, la app Almacine no vería la unidad).
 '
 ' El problema es que ejecutar powershell.exe directamente hace parpadear una
 ' consola cada 5 minutos. El parámetro -WindowStyle Hidden no lo evita: Windows

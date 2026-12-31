@@ -1,15 +1,15 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using MyCinemaServer.Auth;
-using MyCinemaServer.Biblioteca;
-using MyCinemaServer.Catalogo;
-using MyCinemaServer.Data;
-using MyCinemaServer.Escenas;
-using MyCinemaServer.Streaming;
+using AlmacineServer.Auth;
+using AlmacineServer.Biblioteca;
+using AlmacineServer.Catalogo;
+using AlmacineServer.Data;
+using AlmacineServer.Escenas;
+using AlmacineServer.Streaming;
 
-// MyCinemaServer — el "proyeccionista" del ecosistema: sirve la biblioteca
-// de MyCinema (curador WPF) al navegador del celular/TV en la red local.
+// AlmacineServer — el "proyeccionista" del ecosistema: sirve la biblioteca
+// de Almacine (curador WPF) al navegador del celular/TV en la red local.
 // Lee el SQLite según SCHEMA_DB.md; no comparte código con la app.
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,7 +21,7 @@ builder.Services.AddSingleton<ServidorDb>();
 builder.Services.AddSingleton<BancoEscenas>();
 builder.Services.AddSingleton<Avatares>();
 builder.Services.AddSingleton<Reproducciones>();
-builder.Services.AddSingleton<MyCinemaServer.Auth.TokenMedia>();
+builder.Services.AddSingleton<AlmacineServer.Auth.TokenMedia>();
 builder.Services.AddLimiteLogin();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<Tmdb>();
@@ -31,13 +31,13 @@ var config = app.Configuration;
 var db = app.Services.GetRequiredService<BibliotecaDb>();
 var servidorDb = app.Services.GetRequiredService<ServidorDb>();
 var reproducciones = app.Services.GetRequiredService<Reproducciones>();
-var tokenMedia = app.Services.GetRequiredService<MyCinemaServer.Auth.TokenMedia>();
+var tokenMedia = app.Services.GetRequiredService<AlmacineServer.Auth.TokenMedia>();
 
 // Sin la DB no hay nada que servir: error claro al arrancar, no al primer request.
 if (!File.Exists(db.DbPath))
 {
     app.Logger.LogCritical(
-        "No existe la base de MyCinema en {Ruta}. Ajusta MyCinema:DbPath en appsettings.json.",
+        "No existe la base de Almacine en {Ruta}. Ajusta MyCinema:DbPath en appsettings.json.",
         db.DbPath);
     return;
 }
@@ -127,7 +127,7 @@ app.MapGet("/api/continue-watching", async (HttpContext ctx) =>
 });
 
 // El dueño escribe en LocalMovie (frontera de escritura del contrato, sin
-// cambios). Un invitado escribe en su propia tabla y no toca nada de MyCinema.
+// cambios). Un invitado escribe en su propia tabla y no toca nada de Almacine.
 app.MapPost("/api/progress", async (ProgresoDto dto, HttpContext ctx) =>
 {
     var u = ctx.Usuario();
@@ -361,7 +361,7 @@ admin.MapPost("/link", async (VincularDto dto, Tmdb tmdb, HttpContext ctx) =>
         return Results.Conflict(new { error = $"Ese archivo ya está vinculado a \"{actual.Title}\". Desvincúlalo primero." });
 
     // La metadata sale de TMDB en el servidor, no del cliente: así lo que se
-    // guarda en la base de MyCinema es siempre dato de TMDB, no texto libre.
+    // guarda en la base de Almacine es siempre dato de TMDB, no texto libre.
     var ficha = await tmdb.FichaAsync(dto.TmdbId, ctx.RequestAborted);
     if (ficha is null) return tmdb.Configurado ? Results.NotFound(new { error = "TMDB no encontró esa película." }) : SinTmdb();
 
