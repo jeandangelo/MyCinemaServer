@@ -18,6 +18,8 @@
 
 $ErrorActionPreference = 'Stop'
 
+# Conserva el nombre original a propósito: con otro nombre quedarían DOS tareas
+# (la ya instalada y la nueva) peleando por el puerto 5089.
 $nombre  = 'MyCinemaServer'
 $script  = Join-Path $PSScriptRoot 'iniciar.ps1'
 $lanzador = Join-Path $PSScriptRoot 'iniciar-silencioso.vbs'
@@ -73,7 +75,7 @@ Register-ScheduledTask `
     -Action $accion `
     -Trigger $disparador `
     -Settings $opciones `
-    -Description 'Monta rclone (X:) y levanta MyCinemaServer al iniciar sesión.' | Out-Null
+    -Description 'Monta rclone (X:) y levanta AlmacineServer al iniciar sesión.' | Out-Null
 
 Write-Host "Tarea '$nombre' registrada." -ForegroundColor Green
 Write-Host "Probarla ahora sin reiniciar:  Start-ScheduledTask -TaskName '$nombre'"

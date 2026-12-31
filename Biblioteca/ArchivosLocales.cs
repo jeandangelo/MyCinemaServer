@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace MyCinemaServer.Biblioteca;
+namespace AlmacineServer.Biblioteca;
 
 // Los archivos de video de la carpeta de películas (unidad rclone) y cómo
 // adivinar qué película es cada uno a partir del nombre. Es el equivalente

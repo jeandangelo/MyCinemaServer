@@ -19,7 +19,8 @@ if (Get-ScheduledTask -TaskName 'MyCinemaServer' -ErrorAction SilentlyContinue) 
     Write-Host "Tarea detenida."
 }
 
-$srv = Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue
+# Los dos nombres: antes del cambio a Almacine el exe era MyCinemaServer.exe.
+$srv = Get-Process -Name 'AlmacineServer', 'MyCinemaServer' -ErrorAction SilentlyContinue
 if ($srv) {
     $srv | Stop-Process -Force
     Write-Host "Servidor detenido (PID $($srv.Id -join ', '))."

@@ -19,7 +19,11 @@ $ErrorActionPreference = 'Stop'
 $rclone       = 'C:\rclone\rclone.exe'
 $remoto       = 'mydrive:'
 $unidad       = 'X:'
-$servidorExe  = Join-Path $PSScriptRoot '..\publish\MyCinemaServer.exe'
+$servidorExe  = Join-Path $PSScriptRoot '..\publish\AlmacineServer.exe'
+# Entre el `git pull` del cambio de nombre y el primer publicar.ps1 solo existe
+# el exe anterior: se sigue usando ese para no dejar el servidor caído.
+$exeAnterior  = Join-Path $PSScriptRoot '..\publish\MyCinemaServer.exe'
+if (-not (Test-Path $servidorExe) -and (Test-Path $exeAnterior)) { $servidorExe = $exeAnterior }
 $logs         = Join-Path $PSScriptRoot '..\logs'
 
 # Mismos flags que se venían usando a mano.
@@ -107,7 +111,7 @@ if ($montada) {
 # una unidad caída y el script se va sin hacer nada — que es exactamente el
 # fallo que motivó esta reescritura.
 try {
-    $vivo = @(Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue)
+    $vivo = @(Get-Process -Name 'AlmacineServer', 'MyCinemaServer' -ErrorAction SilentlyContinue)
 
     # No basta con que RESPONDA: tiene que ser el binario correcto.
     # Caso real: quedó corriendo el exe de bin\Debug (arrancado a mano o desde
@@ -151,7 +155,7 @@ if (-not (Test-Path $servidorExe)) {
 # antiguo — un fallo silencioso: la API responde, pero no es la versión nueva.
 # Política deliberada: se REEMPLAZA (no se reutiliza), para garantizar que lo
 # que corre es siempre el ejecutable recién publicado.
-$viejos = Get-Process -Name 'MyCinemaServer' -ErrorAction SilentlyContinue
+$viejos = Get-Process -Name 'AlmacineServer', 'MyCinemaServer' -ErrorAction SilentlyContinue
 foreach ($v in $viejos) {
     Add-Content $logServidor "cerrando instancia previa (PID $($v.Id))" -Encoding utf8
     try {

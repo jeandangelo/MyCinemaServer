@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace MyCinemaServer.Auth;
+namespace AlmacineServer.Auth;
 
 // Token corto para pedir el VIDEO sin cookie.
 //

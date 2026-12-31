@@ -1,4 +1,4 @@
-namespace MyCinemaServer.Data;
+namespace AlmacineServer.Data;
 
 // Fotos de perfil. Se guardan como archivos junto a la base del servidor
 // (avatars/{usuarioId}.{ext}), no dentro del SQLite: así se sirven como

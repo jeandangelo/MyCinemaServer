@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace MyCinemaServer.Catalogo;
+namespace AlmacineServer.Catalogo;
 
 // Catálogo TMDB para la web: explorar y buscar CUALQUIER película, no solo las
 // de la biblioteca. El servidor hace de intermediario (proxy):

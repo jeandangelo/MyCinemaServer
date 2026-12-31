@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#101010">
-  <title>MyCinema</title>
+  <title>Almacine</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <!-- Acceso: login o registro. Es la única pantalla pública; todo lo demás
        exige sesión (cookie HttpOnly que pone el servidor). -->
   <section id="pantalla-acceso">
-    <header class="logo">MYCINEMA<span class="punto"></span></header>
+    <header class="logo">ALMACINE<span class="punto"></span></header>
     <form id="form-acceso" class="form-acceso" autocomplete="on">
       <h1 id="titulo-acceso">Iniciar sesión</h1>
       <input id="campo-usuario" name="username" placeholder="Usuario"
@@ -30,7 +30,7 @@
 
   <!-- Barra común de las pantallas con sesión (biblioteca, explorar, ficha) -->
   <header id="barra-app" class="barra" hidden>
-    <span class="logo">MYCINEMA<span class="punto"></span></span>
+    <span class="logo">ALMACINE<span class="punto"></span></span>
     <nav class="pestanas">
       <button id="tab-biblioteca" class="pestana activa">Mi biblioteca</button>
       <button id="tab-explorar" class="pestana">Explorar</button>
@@ -194,7 +194,7 @@
     <div class="player-superior">
       <span id="titulo-player"></span>
       <!-- Cortar escena (solo admin): 1er toque marca el inicio, 2º guarda
-           el corte en el banco de escenas de MyCinema. Teclas I / O. -->
+           el corte en el banco de escenas de Almacine. Teclas I / O. -->
       <div class="player-acciones">
         <button id="btn-escena" hidden title="Cortar escena (I / O)">✂ Inicio</button>
         <!-- Pantalla completa de TODO el reproductor (video + subtítulos de

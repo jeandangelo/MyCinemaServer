@@ -1,4 +1,4 @@
-# Diseño — MyCinemaServer multiusuario y acceso remoto
+# Diseño — AlmacineServer multiusuario y acceso remoto
 
 **Versión:** borrador 1 · agosto 2026
 **Objetivo:** que la biblioteca sea accesible desde cualquier lugar, por el dueño y por
@@ -8,7 +8,7 @@ personas de confianza, sin exponer nada a internet público y sin que se pisen e
 
 ## 1. Estado actual (lo que ya funciona)
 
-- Servidor ASP.NET Core (Minimal API) que lee el SQLite de MyCinema según
+- Servidor ASP.NET Core (Minimal API) que lee el SQLite de Almacine según
   [SCHEMA_DB.md](SCHEMA_DB.md), con WAL activo para convivir con la app WPF.
 - Streaming: MP4 directo con range requests; MKV con remux al vuelo (`-c copy`).
 - Cliente web estático en `wwwroot`.
@@ -124,7 +124,7 @@ Decisiones a tomar:
 ### C — Identidad
 
 **Lo mejor de todo: el trabajo criptográfico ya está hecho.** `UserProfile` en la base
-de MyCinema ya guarda `PasswordHash` y `PasswordSalt` generados con PBKDF2
+de Almacine ya guarda `PasswordHash` y `PasswordSalt` generados con PBKDF2
 (SHA256, 100.000 iteraciones, salt de 16 bytes, hash de 32, en base64) por
 `Core/PasswordHasher.cs` de la app WPF.
 
@@ -162,7 +162,7 @@ Nueva tabla `Progress(ProfileId, TmdbId, Seconds, IsWatched, UpdatedAt)`.
 |---|---|
 | ✅ | Modelo correcto: una sola fuente de verdad, simétrica para todos |
 | ✅ | La app WPF también gana perfiles reales |
-| ❌ | Toca **los dos** proyectos: hay que modificar MyCinema (WPF) |
+| ❌ | Toca **los dos** proyectos: hay que modificar Almacine (WPF) |
 | ❌ | Requiere migración de los datos existentes |
 | ❌ | Contrato v2 con cambio estructural, no solo de permisos |
 
@@ -174,7 +174,7 @@ preservando la sincronización PC↔celular que ya funciona.
 
 | | |
 |---|---|
-| ✅ | **No toca MyCinema en absoluto** |
+| ✅ | **No toca Almacine en absoluto** |
 | ✅ | Conserva la sincronización con la app WPF que ya usas y valoras |
 | ✅ | Riesgo bajo: lo que funciona hoy sigue igual |
 | ❌ | Asimétrico: el dueño es un caso especial en el código |

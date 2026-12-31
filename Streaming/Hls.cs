@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 
-namespace MyCinemaServer.Streaming;
+namespace AlmacineServer.Streaming;
 
 // HLS (HTTP Live Streaming): en vez de un stream continuo por pipe, ffmpeg
 // escribe segmentos .ts de unos segundos y una lista .m3u8 que los enumera.

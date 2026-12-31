@@ -1,9 +1,9 @@
 using Microsoft.Data.Sqlite;
-using MyCinemaServer.Streaming;
+using AlmacineServer.Streaming;
 
-namespace MyCinemaServer.Data;
+namespace AlmacineServer.Data;
 
-// Único punto de acceso al SQLite de MyCinema, según SCHEMA_DB.md.
+// Único punto de acceso al SQLite de Almacine, según SCHEMA_DB.md.
 // Reglas duras:
 //  - Solo se leen las columnas del contrato (SELECT explícitos, nunca *).
 //  - El servidor escribe ProgressSeconds/IsWatched/LastPlayedAt (cualquier
@@ -47,7 +47,7 @@ public class BibliotecaDb
 
     // Añade LastPlayedAt si falta (contrato v2). Es la ÚNICA modificación de
     // esquema que hace el servidor, y es aditiva: sqlite-net (la app WPF) ignora
-    // las columnas que no estén en su modelo, así que MyCinema sigue funcionando
+    // las columnas que no estén en su modelo, así que Almacine sigue funcionando
     // aunque todavía no conozca esta.
     //
     // Hacía falta porque "continuar viendo" tiene que ordenarse por lo último
@@ -206,7 +206,7 @@ public class BibliotecaDb
     });
 
     // Para el registro: un invitado no puede tomar el nombre de un perfil de
-    // MyCinema, o el login no sabría a cuál de los dos se refiere.
+    // Almacine, o el login no sabría a cuál de los dos se refiere.
     public Task<bool> ExistePerfilAsync(string username) => ReintentarAsync(async () =>
     {
         await using var conn = await AbrirAsync();

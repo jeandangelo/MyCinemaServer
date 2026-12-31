@@ -1,4 +1,4 @@
-# SCHEMA_DB.md — Contrato de datos MyCinema ⇄ MyCinemaServer
+# SCHEMA_DB.md — Contrato de datos Almacine ⇄ AlmacineServer
 
 **Versión del contrato: 5** (dic-2026).
 
@@ -23,7 +23,7 @@
 > - `DesvincularAsync`: `FilePath = ''` (como la app WPF). No borra filas.
 > - `Rating` se escribe con punto decimal ("8.3"); la app WPF, según su
 >   cultura, puede haber guardado "8,3". Es solo texto para mostrar.
-> - Solo usuarios admin (perfiles de MyCinema); un invitado recibe 403.
+> - Solo usuarios admin (perfiles de Almacine); un invitado recibe 403.
 
 > **Cambios de v2 → v3:**
 > - `UserProfile.PasswordHash` / `PasswordSalt` pasan a **leerse**, solo en
@@ -47,8 +47,8 @@
 >   se agregó a la biblioteca; ninguno responde "¿cuál toqué hace un rato?".
 > - `PasswordHash` / `PasswordSalt` **siguen sin leerse** (ver más abajo). Eso
 >   cambiará cuando se implemente la autenticación real. Este documento es la fuente de verdad de lo
-que el servidor consume del SQLite de MyCinema. Regla espejo de `SCHEMA.md`
-(MyCinema ⇄ CineReel): **cualquier cambio de estas tablas/columnas en MyCinema sube
+que el servidor consume del SQLite de Almacine. Regla espejo de `SCHEMA.md`
+(Almacine ⇄ CineReel): **cualquier cambio de estas tablas/columnas en Almacine sube
 la versión de este contrato y se refleja aquí**. El servidor define sus propios
 modelos slim de lectura (`Data/Modelos.cs`) — duplicación acotada y versionada,
 integración por DATOS, no por código compartido.

@@ -1,4 +1,4 @@
-namespace MyCinemaServer.Data;
+namespace AlmacineServer.Data;
 
 // Modelos slim de LECTURA del contrato SCHEMA_DB.md. Espejan solo las
 // columnas que el servidor consume; cualquier cambio sube la versión del
@@ -26,7 +26,7 @@ public record Perfil(int Id, string? Username, string? AvatarPath);
 // (mismo comportamiento que el cierre del player WPF al superar el 90%).
 public record ProgresoDto(int TmdbId, double Seconds, bool? Watched);
 
-// Quién hizo la petición. Rol "admin" = perfil de MyCinema (el dueño: su
+// Quién hizo la petición. Rol "admin" = perfil de Almacine (el dueño: su
 // progreso vive en LocalMovie); "invitado" = cuenta creada desde la web (su
 // progreso vive en la base propia del servidor).
 public record Usuario(int Id, string Username, string Rol)

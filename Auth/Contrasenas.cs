@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 
-namespace MyCinemaServer.Auth;
+namespace AlmacineServer.Auth;
 
 // PBKDF2 con EXACTAMENTE los mismos parámetros que Core/PasswordHasher.cs de la
 // app WPF (SHA256, 100.000 iteraciones, salt 16 bytes, hash 32, base64). Así un
-// mismo verificador sirve para los perfiles de MyCinema (dueño) y para las
+// mismo verificador sirve para los perfiles de Almacine (dueño) y para las
 // cuentas de invitados que viven en la base propia del servidor.
 // Duplicación deliberada: el ecosistema se integra por datos, no por código.
 public static class Contrasenas

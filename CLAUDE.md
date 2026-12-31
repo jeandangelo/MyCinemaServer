@@ -1,16 +1,23 @@
-# CLAUDE.md — MyCinemaServer
+# CLAUDE.md — AlmacineServer
+
+> **Nombre (dic-2026):** el proyecto se llamaba **MyCinema**; ahora es **Almacine**
+> (almacén + cine). Conservan el nombre viejo A PROPÓSITO, porque cambiarlos
+> dejaría datos huérfanos: `MyCinema_Final_v2.db`, `%LOCALAPPDATA%\MyCinema\`,
+> `%LOCALAPPDATA%\MyCinemaServer\`, la entropía de `SesionRecordada`, la sección
+> `MyCinema` de `appsettings.json` y la tarea programada `MyCinemaServer`.
+> No "limpiarlos" sin una migración.
 
 ## Qué es este proyecto
 Servidor de streaming personal (ASP.NET Core minimal API, .NET 8) que sirve la
-biblioteca de **MyCinema** (app WPF hermana en `C:\Proyectos\MyCinema`, repo
+biblioteca de **Almacine** (app WPF hermana en `C:\Proyectos\MyCinema`, repo
 privado) al navegador del celular/TV en red local. Cliente web estático (HTML +
 JS vanilla en `wwwroot/`) servido por el mismo backend. Tercer repo del
-ecosistema: MyCinema (curador) ⇄ SQLite ⇄ **MyCinemaServer** (proyeccionista),
-igual que MyCinema ⇄ scene_bank JSON ⇄ CineReel (director/montajista).
+ecosistema: Almacine (curador) ⇄ SQLite ⇄ **AlmacineServer** (proyeccionista),
+igual que Almacine ⇄ scene_bank JSON ⇄ CineReel (director/montajista).
 
 Documentos clave:
-- **`SCHEMA_DB.md`** — contrato de datos con el SQLite de MyCinema. Leerlo antes
-  de tocar cualquier consulta. Cualquier cambio de esas tablas en MyCinema sube
+- **`SCHEMA_DB.md`** — contrato de datos con el SQLite de Almacine. Leerlo antes
+  de tocar cualquier consulta. Cualquier cambio de esas tablas en Almacine sube
   la versión del contrato y se refleja allí.
 - **`SUBTITULOS.md`** — cómo funciona el pipeline de subtítulos y los cuatro
   bugs encontrados el 16-ago-2026. Leerlo antes de tocar `Streaming/Subtitulos.cs`.
@@ -25,7 +32,7 @@ Documentos clave:
   implementado). Internet público: fuera de alcance, siempre.
 - **12-dic-2026 — Cuentas (problema C + D, opción 2 de DISENO_MULTIUSUARIO.md)**:
   login y registro reales. Base propia `MyCinemaServer.db` (`Data/ServidorDb.cs`:
-  Usuario, Sesion, Progreso). Admin = perfil de MyCinema (contraseña verificada
+  Usuario, Sesion, Progreso). Admin = perfil de Almacine (contraseña verificada
   contra UserProfile, contrato v3); invitado = cuenta creada desde la web, con
   progreso propio que NO toca LocalMovie. Sesión en cookie HttpOnly +
   SameSite=Strict, token guardado como SHA-256, revocable; 10 intentos/min por
@@ -124,11 +131,11 @@ Hoy conviven **dos definiciones distintas** de biblioteca, y no coinciden:
 
 | Dónde | Criterio | Cuántas |
 |---|---|---|
-| MyCinema WPF (`DatabaseService.GetLibraryAsync`) | `IsWatched == true` | 6 |
+| Almacine WPF (`DatabaseService.GetLibraryAsync`) | `IsWatched == true` | 6 |
 | Este servidor (`BibliotecaDb.GetPeliculasAsync`) | `Title != ''` | 18 |
 | Cliente web (`wwwroot/app.js`, filtro de la grilla) | `tieneArchivo` | 14 |
 
-Por eso en MyCinema aparecen películas **sin archivo enlazado** (hoy: "El día de
+Por eso en Almacine aparecen películas **sin archivo enlazado** (hoy: "El día de
 la revelación"): su biblioteca es en realidad una lista de vistas.
 
 **Lo que Jean quiere**: una sola biblioteca = las que **tienen archivo enlazado**
@@ -136,7 +143,7 @@ la revelación"): su biblioteca es en realidad una lista de vistas.
 todavía; hablado, no decidido en detalle.
 
 Cuando se haga, ojo con esto:
-- El cambio grueso es en **MyCinema**, no aquí: `GetLibraryAsync()` filtra por
+- El cambio grueso es en **Almacine**, no aquí: `GetLibraryAsync()` filtra por
   `IsWatched` y debería filtrar por `FilePath`, más una consulta nueva para vistas.
 - Aquí el filtro ya existe pero está en el **cliente** (`app.js`), no en la
   consulta. Conviene subirlo a `GetPeliculasAsync()` para que la API y la UI
@@ -151,7 +158,7 @@ Cuando se haga, ojo con esto:
 - `Data/Modelos.cs` — modelos slim de lectura (espejo versionado del contrato).
 - `Streaming/Video.cs` — ÚNICA decisión de cómo se sirve un archivo (directo
   vs remux) + chequeo de acceso a la unidad rclone con timeout (patrón
-  ArchivoAccesibleAsync de MyCinema; duplicación deliberada, no se comparte
+  ArchivoAccesibleAsync de Almacine; duplicación deliberada, no se comparte
   código).
 - `Program.cs` — wiring + endpoints.
 - `wwwroot/` — cliente. Sin frameworks. `[hidden]{display:none!important}` es
@@ -164,7 +171,7 @@ Cuando se haga, ojo con esto:
 - `Catalogo/Tmdb.cs` — ÚNICO punto de contacto con TMDB (proxy + caché +
   modelos slim). `Tmdb:BaseUrl` existe solo para probar contra un TMDB falso.
 - `Escenas/BancoEscenas.cs` — ÚNICA escritura en el banco de escenas
-  (espejo de `AddSceneAsync` de SceneBankService.cs en MyCinema).
+  (espejo de `AddSceneAsync` de SceneBankService.cs en Almacine).
 - `appsettings.json` — TODA ruta/puerto (DbPath, PeliculasRoot, FfmpegPath,
   urls). NUNCA hardcodear.
 
@@ -176,7 +183,7 @@ Cuando se haga, ojo con esto:
    escenas al banco de CineReel (/api/admin/scenes); nunca edita ni borra.
 2. `PasswordHash`/`PasswordSalt` se leen SOLO en `VerificarPerfilAsync`
    (contrato v3) y jamás viajan por la API.
-6. Un invitado nunca escribe en la base de MyCinema: su progreso, reseñas y
+6. Un invitado nunca escribe en la base de Almacine: su progreso, reseñas y
    pedidos van a `MyCinemaServer.db`. No ve la lista ni el progreso del dueño;
    sus reseñas sí (son públicas dentro de la app, en la ficha).
 3. Acceso a la unidad rclone SIEMPRE con timeout y 503 claro; nunca un request

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 
-namespace MyCinemaServer.Streaming;
+namespace AlmacineServer.Streaming;
 
 // Cómo se sirve cada archivo de video. La decisión ya NO se toma por extensión
 // (un .mkv puede traer h264 perfectamente compatible o HEVC que el navegador no

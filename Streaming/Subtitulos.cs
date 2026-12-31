@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace MyCinemaServer.Streaming;
+namespace AlmacineServer.Streaming;
 
 // Subtítulos para el reproductor web.
 //
